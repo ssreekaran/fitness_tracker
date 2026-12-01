@@ -7,6 +7,7 @@ import { FitnessData } from "../services/fitnessService";
 import {
   getActivitySummary,
   getUserWorkouts,
+  buildAchievementWorkoutData,
   ActivitySummary,
 } from "../services/workoutService";
 import GoalsManager from "../components/fitness/GoalsManager";
@@ -167,11 +168,12 @@ const ProfilePage: React.FC = () => {
         // the section, so they are logged, not thrown.
         try {
           const workouts = await getUserWorkouts(365);
-          const newlyUnlocked = await checkAchievements({
-            totalWorkouts: workouts.length,
-            currentStreak: 0,
-            completionRate: 0,
-          });
+          // Same real inputs as the post-save check: the backfill used
+          // to pass currentStreak: 0 / completionRate: 0, so it could
+          // only ever backfill the first-workout achievement.
+          const newlyUnlocked = await checkAchievements(
+            await buildAchievementWorkoutData(workouts)
+          );
           if (newlyUnlocked.length > 0 && isMounted) {
             setUserGoals(await getUserGoals());
           }

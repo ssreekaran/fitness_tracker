@@ -77,7 +77,7 @@ export interface Achievement {
   type: AchievementType;
   category: string;
   requirement: {
-    type: "streak" | "total" | "consistency" | "improvement";
+    type: "streak" | "total" | "consistency" | "improvement" | "morning";
     value: number;
     period?: "day" | "week" | "month";
   };
@@ -108,6 +108,12 @@ export interface WorkoutData {
   totalWorkouts: number;
   currentStreak: number;
   completionRate: number;
+  /** Longest streak ever held; streak achievements are earned once. */
+  bestStreak?: number;
+  /** Workouts logged before 9 AM local time (Early Bird). */
+  morningWorkouts?: number;
+  /** Calories burned in the last 7 days (Calorie Crusher). */
+  weeklyCalories?: number;
 }
 
 /**
@@ -260,7 +266,9 @@ const DEFAULT_ACHIEVEMENTS: Achievement[] = [
     icon: "🌅",
     type: "special",
     category: "workout",
-    requirement: { type: "total", value: 10 },
+    // Was { type: "total", value: 10 }, which counted every workout —
+    // it unlocked after any 10 workouts, morning or not.
+    requirement: { type: "morning", value: 10 },
     points: 30,
     isUnlocked: false,
     rarity: "common",
@@ -1114,12 +1122,35 @@ export const checkAchievements = async (
             workoutData.totalWorkouts >= achievement.requirement.value
           ) {
             shouldUnlock = true;
+          } else if (
+            // Calorie Crusher is a weekly calorie total, not a workout
+            // count; the old code only handled the workout category,
+            // so it could never unlock.
+            achievement.category === "calories" &&
+            (workoutData.weeklyCalories ?? 0) >= achievement.requirement.value
+          ) {
+            shouldUnlock = true;
+          }
+          break;
+        case "morning":
+          if (
+            achievement.category === "workout" &&
+            (workoutData.morningWorkouts ?? 0) >= achievement.requirement.value
+          ) {
+            shouldUnlock = true;
           }
           break;
         case "streak":
+          // Achievements are earned once: a streak held in the past
+          // counts as having maintained it. Checking only the current
+          // streak — which saveWorkout passed as a hardcoded 0 — meant
+          // these could never unlock, even with a 19-day best streak.
           if (
             achievement.category === "workout" &&
-            workoutData.currentStreak >= achievement.requirement.value
+            Math.max(
+              workoutData.currentStreak,
+              workoutData.bestStreak ?? 0
+            ) >= achievement.requirement.value
           ) {
             shouldUnlock = true;
           }

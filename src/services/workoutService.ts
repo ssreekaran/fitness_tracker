@@ -25,7 +25,9 @@ import {
 import { getAuth } from "firebase/auth";
 import { db } from "../firebase";
 import { logger } from "../utils/logger";
+import { calculateCurrentStreak, calculateBestStreak } from "../utils/streaks";
 import { getUserGoals, checkAchievements } from "./goalsService";
+import type { WorkoutData } from "./goalsService";
 
 /**
  * Safe date conversion utility
@@ -183,14 +185,13 @@ export const saveWorkout = async (
             : workoutData.createdAt,
       };
 
-      // Update goal progress and check for achievements
+      // Update goal progress and check for achievements, using the
+      // real streak / morning-workout / monthly numbers. This used to
+      // pass currentStreak: 0 and completionRate: 0, so streak and
+      // consistency achievements could never unlock.
       try {
         const allWorkouts = await getUserWorkouts(365);
-        const workoutData = {
-          totalWorkouts: allWorkouts.length,
-          currentStreak: 0, // This would be calculated based on workout dates
-          completionRate: 0, // This would be calculated based on goals
-        };
+        const workoutData = await buildAchievementWorkoutData(allWorkouts);
 
         // Check for newly unlocked achievements
         await checkAchievements(workoutData);
@@ -303,6 +304,59 @@ export interface ActivitySummary {
   }[];
 }
 
+/**
+ * Build the real inputs for checkAchievements from the user's workouts.
+ *
+ * saveWorkout (and the Profile backfill) used to pass currentStreak: 0
+ * and completionRate: 0, so streak and consistency achievements could
+ * never unlock. Morning workouts use the workout's local hour — the log
+ * form records a local date-time, and "morning" means before 9 AM.
+ * Monthly completion is this calendar month's workouts against the
+ * monthly target implied by the weekly target (weekly target x 4).
+ */
+export const buildAchievementWorkoutData = async (
+  workouts?: WorkoutLog[]
+): Promise<WorkoutData> => {
+  const allWorkouts = workouts ?? (await getUserWorkouts(365));
+  const now = new Date();
+  const workoutDates = allWorkouts.map((w) => normalizeDate(w.date));
+
+  const morningWorkouts = workoutDates.filter(
+    (d) => d.getHours() < 9
+  ).length;
+
+  const weekAgo = new Date(now);
+  weekAgo.setDate(now.getDate() - 7);
+  const weeklyCalories = allWorkouts.reduce(
+    (sum, w) =>
+      normalizeDate(w.date) >= weekAgo ? sum + (w.caloriesBurned || 0) : sum,
+    0
+  );
+
+  let monthlyTarget = 12; // 3 workouts/week default x 4 weeks
+  try {
+    const goals = await getUserGoals();
+    monthlyTarget = Math.max(1, goals.weeklyWorkoutTarget * 4);
+  } catch {
+    // Fall back to the default target if goals can't load.
+  }
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const monthWorkouts = workoutDates.filter((d) => d >= monthStart).length;
+  const completionRate = Math.min(
+    100,
+    Math.round((monthWorkouts / monthlyTarget) * 100)
+  );
+
+  return {
+    totalWorkouts: allWorkouts.length,
+    currentStreak: calculateCurrentStreak(workoutDates, now),
+    bestStreak: calculateBestStreak(workoutDates),
+    morningWorkouts,
+    weeklyCalories,
+    completionRate,
+  };
+};
+
 export const getActivitySummary = async (): Promise<ActivitySummary> => {
   try {
     const auth = getAuth();
@@ -348,58 +402,13 @@ export const getActivitySummary = async (): Promise<ActivitySummary> => {
       }))
       .sort((a, b) => b.date.getTime() - a.date.getTime());
 
-    let currentStreak = 0;
-    let bestStreak = 0;
-
-    if (sortedWorkouts.length > 0) {
-      // Group workouts by date to handle multiple workouts per day
-      const workoutDates = new Set(
-        sortedWorkouts.map((w) => w.date.toDateString())
-      );
-
-      const uniqueDates = Array.from(workoutDates)
-        .map((dateStr) => new Date(dateStr))
-        .sort((a, b) => b.getTime() - a.getTime());
-
-      // Calculate current streak
-      const startCheckDate = new Date();
-      startCheckDate.setHours(0, 0, 0, 0);
-      let checkDate = new Date(startCheckDate);
-
-      for (const workoutDate of uniqueDates) {
-        const daysDiff = Math.floor(
-          (checkDate.getTime() - workoutDate.getTime()) / (1000 * 60 * 60 * 24)
-        );
-
-        if (
-          daysDiff === currentStreak ||
-          (currentStreak === 0 && daysDiff <= 1)
-        ) {
-          currentStreak++;
-          checkDate = new Date(checkDate);
-          checkDate.setDate(checkDate.getDate() - 1);
-        } else {
-          break;
-        }
-      }
-
-      // Calculate best streak
-      let currentTempStreak = 1;
-      for (let i = 1; i < uniqueDates.length; i++) {
-        const daysDiff = Math.floor(
-          (uniqueDates[i - 1].getTime() - uniqueDates[i].getTime()) /
-            (1000 * 60 * 60 * 24)
-        );
-
-        if (daysDiff === 1) {
-          currentTempStreak++;
-        } else {
-          bestStreak = Math.max(bestStreak, currentTempStreak);
-          currentTempStreak = 1;
-        }
-      }
-      bestStreak = Math.max(bestStreak, currentTempStreak);
-    }
+    // Shared helpers (see src/utils/streaks.ts). The inline loop that
+    // used to live here compared the gap to the previous workout date
+    // against the running streak count, so two consecutive days stopped
+    // the streak at 1 — and a one-day gap was counted as part of it.
+    const workoutDates = sortedWorkouts.map((w) => w.date);
+    const currentStreak = calculateCurrentStreak(workoutDates);
+    const bestStreak = calculateBestStreak(workoutDates);
 
     // Calculate goals achieved using user's custom settings
     const trackingPeriodStart = new Date();
