@@ -524,6 +524,43 @@ const toDateValue = (value: unknown): Date | undefined => {
 };
 
 /**
+ * Recursively strip `undefined` values from data before a Firestore write.
+ *
+ * Firestore rejects `undefined` field values outright — setDoc() throws
+ * "Unsupported field value: undefined" — and our read path used to
+ * materialize them: getUserGoals() mapped every stored achievement to
+ * `{ ..., unlockedAt: undefined }` for locked achievements, so the very
+ * next updateUserGoals() round-trip failed. The unlock toast had already
+ * fired by then, so the failure was silent and achievements never
+ * persisted. Strip at the write boundary so no optional field can ever
+ * break a goals write again. Dates, Timestamps and other Firestore-native
+ * values pass through untouched.
+ */
+const sanitizeForFirestore = <T>(value: T): T => {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForFirestore(item)) as T;
+  }
+  if (value !== null && typeof value === "object") {
+    // Dates, Timestamps, etc. are Firestore-native values, not plain
+    // objects — leave them alone.
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return value;
+    }
+    const clean: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      if (entry !== undefined) {
+        clean[key] = sanitizeForFirestore(entry);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+};
+
+/**
  * Retrieve user's fitness goals from Firestore
  *
  * If no goals exist for the user, creates default goals automatically.
@@ -554,11 +591,22 @@ export const getUserGoals = async (): Promise<UserGoals> => {
         // Normalize unlockedAt: Firestore stores it as a Timestamp, which
         // has no toLocaleDateString(). Without this, rendering an unlocked
         // achievement's date (e.g. in the GoalsManager modal) throws.
+        // Only include the key when a date actually exists: spreading
+        // `unlockedAt: undefined` onto locked achievements made the next
+        // updateUserGoals() write fail — Firestore rejects undefined
+        // values — so unlocks silently never persisted (see
+        // sanitizeForFirestore below).
         achievements: (data.achievements || DEFAULT_ACHIEVEMENTS).map(
-          (achievement: Achievement) => ({
-            ...achievement,
-            unlockedAt: toDateValue(achievement.unlockedAt),
-          })
+          (achievement: Achievement) => {
+            const unlockedAt = toDateValue(achievement.unlockedAt);
+            // Omit the key entirely when there is no unlock date: a
+            // present-but-undefined key is what Firestore rejects.
+            const base = { ...achievement };
+            delete base.unlockedAt;
+            return unlockedAt === undefined
+              ? base
+              : { ...base, unlockedAt };
+          }
         ),
         totalPoints: data.totalPoints || 0,
         level: data.level || 1,
@@ -569,10 +617,18 @@ export const getUserGoals = async (): Promise<UserGoals> => {
               goal.createdAt instanceof Timestamp
                 ? goal.createdAt.toDate()
                 : goal.createdAt || new Date(),
-            lastAdjusted:
-              goal.lastAdjusted instanceof Timestamp
-                ? goal.lastAdjusted.toDate()
-                : goal.lastAdjusted,
+            // Omit when absent: a present-but-undefined lastAdjusted
+            // would make the next updateUserGoals() write fail, same as
+            // unlockedAt did for achievements (Firestore rejects
+            // undefined values).
+            ...(goal.lastAdjusted === undefined
+              ? {}
+              : {
+                  lastAdjusted:
+                    goal.lastAdjusted instanceof Timestamp
+                      ? goal.lastAdjusted.toDate()
+                      : goal.lastAdjusted,
+                }),
             milestones: goal.milestones || [],
             reminderSettings: goal.reminderSettings || {
               enabled: false,
@@ -606,7 +662,7 @@ export const getUserGoals = async (): Promise<UserGoals> => {
       };
 
       try {
-        await setDoc(goalsRef, defaultGoals);
+        await setDoc(goalsRef, sanitizeForFirestore(defaultGoals));
         logger.info("Created default goals for user", { userId: user.uid });
       } catch (writeError) {
         logger.warn(
@@ -713,7 +769,9 @@ export const updateUserGoals = async (
     };
 
     try {
-      await setDoc(goalsRef, updatedGoals, { merge: true });
+      await setDoc(goalsRef, sanitizeForFirestore(updatedGoals), {
+        merge: true,
+      });
       logger.info("Updated user goals", { userId: user.uid });
       return await getUserGoals(); // Return fresh data
     } catch (writeError) {
@@ -984,6 +1042,13 @@ export const unlockAchievement = async (
       level: newLevel,
     };
 
+    // Persist FIRST, then notify. The toast used to fire before this
+    // write, so when the write failed (Firestore rejects the undefined
+    // unlockedAt values the read path used to materialize) the user saw
+    // "Achievement Unlocked!" for an achievement that was never saved.
+    // A toast now means the unlock is actually stored.
+    const freshGoals = await updateUserGoals(updates);
+
     // Show achievement unlock notification (respect global toggle)
     try {
       const saved = typeof window !== 'undefined' ? localStorage.getItem('notificationsEnabled') : null;
@@ -1017,7 +1082,7 @@ export const unlockAchievement = async (
       }
     }
 
-    return await updateUserGoals(updates);
+    return freshGoals;
   } catch (error) {
     logger.error("Error unlocking achievement", {
       achievementId,
