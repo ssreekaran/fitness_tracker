@@ -1,5 +1,8 @@
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-import { analyzeGoalPerformance } from "../analyticsService";
+import {
+  analyzeGoalPerformance,
+  isGoalOnTrack,
+} from "../analyticsService";
 import type { SmartGoal } from "../goalsService";
 
 vi.mock("../workoutService", () => ({
@@ -107,5 +110,64 @@ describe("analyzeGoalPerformance", () => {
     const [result] = await analyzeGoalPerformance();
 
     expect(result.completionRate).toBe(0);
+  });
+
+  it("derives a streak goal's completion rate from the live current streak", async () => {
+    // Workouts on Dec 1 and Nov 30: a 2-day current streak against a
+    // 7-day target = 29%. The stored snapshot is 0, and the old code
+    // fell through to it for streak-type goals.
+    mockedGetUserWorkouts.mockResolvedValue([
+      { date: new Date("2026-12-01T13:35:00"), duration: 30, caloriesBurned: 280 },
+      { date: new Date("2026-11-30T10:00:00"), duration: 45, caloriesBurned: 400 },
+    ] as never);
+    mockedGetUserGoals.mockResolvedValue({
+      customGoals: [
+        makeGoal({
+          id: "workout-streak",
+          name: "Workout Streak",
+          type: "streak",
+          target: 7,
+          category: "workout",
+          unit: "days",
+        }),
+      ],
+    } as never);
+
+    const [result] = await analyzeGoalPerformance();
+
+    expect(result.completionRate).toBe(29);
+    expect(result.currentStreak).toBe(2);
+    expect(result.bestStreak).toBe(2);
+  });
+});
+
+describe("isGoalOnTrack", () => {
+  const makeAnalytics = (weeklyProgress: number[], completionRate = 0) =>
+    ({
+      goalId: "weekly-workouts",
+      goalName: "Weekly Workouts",
+      category: "workout",
+      completionRate,
+      averageProgress: 0,
+      bestStreak: 0,
+      currentStreak: 0,
+      trend: "stable",
+      weeklyProgress,
+      monthlyProgress: [],
+    } as never);
+
+  it("is on track when recent weekly progress averages at least 80%", () => {
+    // 100, 100, 100, 67 averages ~92: on track even though the
+    // current (incomplete) week is only at 67%.
+    expect(isGoalOnTrack(makeAnalytics([100, 100, 100, 67]))).toBe(true);
+  });
+
+  it("is not on track when recent weekly progress averages below 80%", () => {
+    expect(isGoalOnTrack(makeAnalytics([50, 60, 40, 30]))).toBe(false);
+  });
+
+  it("falls back to the completion rate with no weekly history", () => {
+    expect(isGoalOnTrack(makeAnalytics([], 85))).toBe(true);
+    expect(isGoalOnTrack(makeAnalytics([], 40))).toBe(false);
   });
 });

@@ -95,6 +95,42 @@ const storedGoals = (): Record<string, unknown> => ({
       isUnlocked: false,
       rarity: "rare",
     },
+    {
+      id: "month_goal",
+      name: "Monthly Champion",
+      description: "Complete your monthly workout goal",
+      icon: "🏆",
+      type: "milestone",
+      category: "workout",
+      requirement: { type: "consistency", value: 80, period: "month" },
+      points: 100,
+      isUnlocked: false,
+      rarity: "epic",
+    },
+    {
+      id: "calorie_crusher",
+      name: "Calorie Crusher",
+      description: "Burn 5000 calories in a week",
+      icon: "🔥",
+      type: "milestone",
+      category: "calories",
+      requirement: { type: "total", value: 5000, period: "week" },
+      points: 75,
+      isUnlocked: false,
+      rarity: "rare",
+    },
+    {
+      id: "early_bird",
+      name: "Early Bird",
+      description: "Complete 10 morning workouts (before 9 AM)",
+      icon: "🌅",
+      type: "special",
+      category: "workout",
+      requirement: { type: "morning", value: 10 },
+      points: 30,
+      isUnlocked: false,
+      rarity: "common",
+    },
   ],
   customGoals: [],
 });
@@ -170,6 +206,76 @@ describe("goalsService achievement unlock persistence", () => {
       10,
       "🏃‍♂️"
     );
+  });
+
+  it("Early Bird does not unlock on total workouts alone", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    // 14 workouts total, but only 9 before 9 AM: the reported bug
+    // unlocked Early Bird after any 10th workout.
+    const unlocked = await checkAchievements({
+      totalWorkouts: 14,
+      currentStreak: 1,
+      completionRate: 0,
+      morningWorkouts: 9,
+    });
+    expect(unlocked.map((a) => a.id)).not.toContain("early_bird");
+  });
+
+  it("Early Bird unlocks with 10 morning workouts", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    const unlocked = await checkAchievements({
+      totalWorkouts: 10,
+      currentStreak: 1,
+      completionRate: 0,
+      morningWorkouts: 10,
+    });
+    expect(unlocked.map((a) => a.id)).toContain("early_bird");
+  });
+
+  it("Consistent Performer unlocks on a past 7-day best streak", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    // Current streak is only 1 (rest day broke it), but the best
+    // streak is 19 days: achievements are earned once, so a streak
+    // held in the past counts.
+    const unlocked = await checkAchievements({
+      totalWorkouts: 21,
+      currentStreak: 1,
+      bestStreak: 19,
+      completionRate: 0,
+    });
+    expect(unlocked.map((a) => a.id)).toContain("week_streak");
+  });
+
+  it("Consistent Performer stays locked when neither streak reaches 7 days", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    const unlocked = await checkAchievements({
+      totalWorkouts: 6,
+      currentStreak: 2,
+      bestStreak: 3,
+      completionRate: 0,
+    });
+    expect(unlocked.map((a) => a.id)).not.toContain("week_streak");
+  });
+
+  it("Calorie Crusher unlocks on 5000 calories in a week", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    const unlocked = await checkAchievements({
+      totalWorkouts: 5,
+      currentStreak: 1,
+      completionRate: 0,
+      weeklyCalories: 5200,
+    });
+    expect(unlocked.map((a) => a.id)).toContain("calorie_crusher");
+  });
+
+  it("Monthly Champion unlocks at 80% monthly completion", async () => {
+    mockGetDoc.mockResolvedValue({ exists: () => true, id: "test-user", data: storedGoals });
+    const unlocked = await checkAchievements({
+      totalWorkouts: 20,
+      currentStreak: 1,
+      completionRate: 85,
+    });
+    expect(unlocked.map((a) => a.id)).toContain("month_goal");
   });
 
   it("checkAchievements does not re-unlock an already unlocked achievement", async () => {
