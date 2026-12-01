@@ -11,6 +11,11 @@ name: Preview Deploy to Firebase
 # The JSON's own double quotes break that test ("[: too many arguments"),
 # so the check always reported the secret as missing, even when it was set.
 # The secret is now passed via env: instead, which GitHub handles safely.
+#
+# Fix 2, 2026-11-30: the Firebase hosting action also needs to create a
+# GitHub check run, and the default GITHUB_TOKEN lacked checks:write
+# (run 46559839200 failed: "Resource not accessible by integration" on
+# POST /repos/.../check-runs). The job now requests that permission.
 
 on:
   pull_request:
@@ -19,6 +24,10 @@ on:
 
 jobs:
   preview:
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
     runs-on: ubuntu-latest
 
     steps:
