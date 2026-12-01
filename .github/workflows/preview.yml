@@ -1,0 +1,80 @@
+name: Preview Deploy to Firebase
+
+# Deploys pull requests to a temporary Firebase Hosting preview channel
+# (e.g. https://fitness-tracker-clean--pr-4-XXXX.web.app) so changes can be
+# checked in a browser without touching the live site.
+# The live deploy workflow (deploy.yml) only runs on pushes to main.
+#
+# Fix 2026-11-30: the old "Check if Firebase service account is available"
+# step interpolated the multi-line JSON secret directly into the shell:
+#   if [ -n "${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}" ]; then
+# The JSON's own double quotes break that test ("[: too many arguments"),
+# so the check always reported the secret as missing, even when it was set.
+# The secret is now passed via env: instead, which GitHub handles safely.
+#
+# Fix 2, 2026-11-30: the Firebase hosting action also needs to create a
+# GitHub check run, and the default GITHUB_TOKEN lacked checks:write
+# (run 46559839200 failed: "Resource not accessible by integration" on
+# POST /repos/.../check-runs). The job now requests that permission.
+#
+# Fix 3, 2026-11-30: run 46560692437 then failed because firebase-tools
+# 14.27.0 requires Node.js >= 20, but the workflow used Node 18.20.8.
+# Bumped node-version from "18" to "20".
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  preview:
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build application
+        run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+
+      - name: Check if Firebase service account is available
+        id: check-firebase-secret
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "firebase-available=true" >> $GITHUB_OUTPUT
+          else
+            echo "firebase-available=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Firebase service account secret not found. Skipping preview deployment."
+            echo "To enable preview (and live) deployment, add FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN to your repository secrets."
+          fi
+
+      - name: Deploy preview to Firebase
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        if: steps.check-firebase-secret.outputs.firebase-available == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}
+          projectId: fitness-tracker-clean
+          channelId: pr-${{ github.event.pull_request.number }}

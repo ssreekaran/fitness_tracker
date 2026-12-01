@@ -12,7 +12,9 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { Calendar, dateFnsLocalizer, View, Event } from "react-big-calendar";
-import { format, parse, startOfWeek, getDay } from "date-fns";
+import { format, parse, startOfWeek, getDay, addDays, addWeeks, addMonths, isAfter, isSameDay } from "date-fns";
+import { notificationService } from '../../services/notificationService';
+import { notification } from 'antd';
 import { enUS } from "date-fns/locale";
 import {
   Card,
@@ -35,11 +37,13 @@ import {
   FaRunning,
   FaHeart,
   FaCalendarAlt,
+  FaExclamationTriangle,
 } from "react-icons/fa";
 import {
   saveWorkout,
   getUserWorkouts,
   deleteWorkout,
+  WorkoutLog,
 } from "../../services/workoutService";
 import { Timestamp } from "firebase/firestore";
 import "./WorkoutCalendarPlanner.css";
@@ -60,18 +64,23 @@ interface WorkoutEvent extends Event {
   title: string;
   exercise: string;
   duration: number;
-  intensity: "low" | "medium" | "high";
+  intensity: "low" | "moderate" | "high";
   caloriesBurned?: number;
   notes?: string;
   category: "cardio" | "strength" | "flexibility" | "sports" | "other";
+  isRecurring?: boolean;
+  recurrenceRule?: RecurrenceRule;
+  seriesId?: string; // Unique ID to group recurring events
 }
+
+import RecurrenceOptions, { RecurrenceRule } from './RecurrenceOptions';
 
 interface WorkoutTemplate {
   id: string;
   name: string;
   exercises: string[];
   duration: number;
-  intensity: "low" | "medium" | "high";
+  intensity: "low" | "moderate" | "high";
   category: "cardio" | "strength" | "flexibility" | "sports" | "other";
   color: string;
 }
@@ -82,7 +91,7 @@ const workoutTemplates: WorkoutTemplate[] = [
     name: "Morning Cardio",
     exercises: ["Running (6 mph/9.7 kmh, 10:00 min/mi)", "Walking (brisk)"],
     duration: 30,
-    intensity: "medium",
+    intensity: "moderate",
     category: "cardio",
     color: "#ff6b6b",
   },
@@ -118,7 +127,7 @@ const workoutTemplates: WorkoutTemplate[] = [
     name: "Sports Activity",
     exercises: ["Basketball", "Tennis (singles)", "Soccer"],
     duration: 60,
-    intensity: "medium",
+    intensity: "moderate",
     category: "sports",
     color: "#6c5ce7",
   },
@@ -126,7 +135,7 @@ const workoutTemplates: WorkoutTemplate[] = [
 
 const intensityColors = {
   low: "#95e1d3",
-  medium: "#f38ba8",
+  moderate: "#f38ba8",
   high: "#e74c3c",
 };
 
@@ -147,6 +156,14 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
 }) => {
   const [events, setEvents] = useState<WorkoutEvent[]>([]);
   const [showModal, setShowModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('notificationsEnabled');
+      return saved !== null ? JSON.parse(saved) : true;
+    }
+    return true;
+  });
   const [selectedEvent, setSelectedEvent] = useState<WorkoutEvent | null>(null);
   const [currentView, setCurrentView] = useState<View>("month");
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -155,20 +172,30 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>("all");
 
   // Form state
-  const [formData, setFormData] = useState({
+  type PlannerFormData = {
+    title: string;
+    exercise: string;
+    start: Date;
+    end: Date;
+    duration: number;
+    intensity: "low" | "moderate" | "high";
+    category: "cardio" | "strength" | "flexibility" | "sports" | "other";
+    notes: string;
+    isRecurring: boolean;
+    recurrenceRule: RecurrenceRule | null;
+  };
+
+  const [formData, setFormData] = useState<PlannerFormData>({
     title: "",
     exercise: "",
     start: new Date(),
     end: new Date(),
     duration: 30,
-    intensity: "medium" as "low" | "medium" | "high",
-    category: "cardio" as
-      | "cardio"
-      | "strength"
-      | "flexibility"
-      | "sports"
-      | "other",
+    intensity: "moderate",
+    category: "cardio",
     notes: "",
+    isRecurring: false,
+    recurrenceRule: null,
   });
 
   // Load workouts from service
@@ -192,7 +219,7 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
           start: workoutDate,
           end: new Date(workoutDate.getTime() + workout.duration * 60000),
           duration: workout.duration,
-          intensity: "medium" as const, // Default intensity
+          intensity: "moderate" as const, // Default intensity
           caloriesBurned: workout.caloriesBurned,
           category: getCategoryFromExercise(workout.exercise),
           notes: "",
@@ -211,6 +238,21 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
   useEffect(() => {
     loadWorkouts();
   }, [loadWorkouts]);
+
+  // Keep notificationsEnabled in sync with Profile toggle
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'notificationsEnabled' && e.newValue !== null) {
+        try {
+          setNotificationsEnabled(JSON.parse(e.newValue));
+        } catch {
+          // ignore parse errors
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   const getCategoryFromExercise = (
     exercise: string
@@ -254,26 +296,40 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
     return "other";
   };
 
-  const calculateCalories = (_exercise: string, duration: number): number => {
+  const calculateCalories = useCallback((_exercise: string, duration: number): number => {
     // Simplified MET calculation - you can expand this with your existing MET values
     const baseMET = 5; // Default MET value
     const hours = duration / 60;
     return Math.round(baseMET * userWeight * hours);
+  }, [userWeight]);
+
+  const cleanRecurrenceRule = (rule: RecurrenceRule | null | undefined): RecurrenceRule | undefined => {
+    if (!rule) return undefined;
+    
+    const cleaned: Partial<RecurrenceRule> = { ...rule };
+    
+    // Remove undefined values
+    (Object.keys(cleaned) as Array<keyof RecurrenceRule>).forEach(key => {
+      if (cleaned[key] === undefined) {
+        delete cleaned[key];
+      }
+    });
+    
+    return cleaned as RecurrenceRule;
   };
 
-  const handleSelectSlot = ({ start, end }: { start: Date; end: Date }) => {
-    const duration = Math.round(
-      (end.getTime() - start.getTime()) / (1000 * 60)
-    );
+  const handleSelectSlot = ({ start }: { start: Date; end: Date }) => {
     setFormData({
       title: "",
       exercise: "",
       start,
-      end,
-      duration: duration > 0 ? duration : 30,
-      intensity: "medium",
+      end: new Date(start.getTime() + 30 * 60000), // Default 30 min duration
+      duration: 30,
+      intensity: "moderate",
       category: "cardio",
       notes: "",
+      isRecurring: false,
+      recurrenceRule: null,
     });
     setSelectedEvent(null);
     setShowModal(true);
@@ -290,30 +346,185 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
       intensity: event.intensity,
       category: event.category,
       notes: event.notes || "",
+      isRecurring: !!event.isRecurring,
+      recurrenceRule: event.recurrenceRule || null,
     });
     setShowModal(true);
   };
 
+  const generateRecurringEvents = (startDate: Date, rule: RecurrenceRule): Date[] => {
+    if (!rule) return [];
+    
+    const { frequency, interval, count, endDate, weekdays } = rule;
+    const endCondition = endDate ? new Date(endDate) : null;
+    const maxOccurrences = count || 365; // Prevent infinite loops
+    const events: Date[] = [];
+    const dayMap: Record<string, number> = {
+      sunday: 0,
+      monday: 1,
+      tuesday: 2,
+      wednesday: 3,
+      thursday: 4,
+      friday: 5,
+      saturday: 6
+    };
+    
+    if (frequency === 'weekly' && weekdays?.length) {
+      // For weekly with specific weekdays, we need to generate occurrences differently
+      const currentDate = new Date(startDate);
+      let occurrences = 0;
+      let weeksProcessed = 0;
+      
+      // Start from the beginning of the week of the start date
+      const startOfWeekDate = startOfWeek(currentDate);
+      
+      while (occurrences < maxOccurrences) {
+        // For each week in the interval
+        const weekStart = addWeeks(startOfWeekDate, weeksProcessed * interval);
+        
+        // Check each selected weekday in this week
+        for (const weekday of weekdays) {
+          const targetDay = dayMap[weekday];
+          const eventDate = addDays(weekStart, targetDay);
+          
+          // Only add if it's not before the start date and meets the end condition
+          if (
+            (eventDate >= startDate || isSameDay(eventDate, startDate)) &&
+            (!endCondition || eventDate <= endCondition)
+          ) {
+            events.push(new Date(eventDate));
+            occurrences++;
+            
+            if (occurrences >= maxOccurrences) break;
+          }
+        }
+        
+        weeksProcessed++;
+        
+        // Safety check to prevent infinite loops
+        if (weeksProcessed > 1000) break;
+      }
+      
+      // Sort all events by date and limit to maxOccurrences
+      return events
+        .sort((a, b) => a.getTime() - b.getTime())
+        .slice(0, maxOccurrences);
+    } 
+    
+    // Original logic for other frequency types
+    let currentDate = new Date(startDate);
+    events.push(new Date(currentDate));
+    
+    for (let i = 1; i < maxOccurrences; i++) {
+      let nextDate: Date;
+      
+      switch (frequency) {
+        case 'daily':
+          nextDate = addDays(currentDate, interval);
+          break;
+        case 'weekly':
+          nextDate = addWeeks(currentDate, interval);
+          break;
+        case 'monthly':
+          nextDate = addMonths(currentDate, interval);
+          // Adjust for specific day of month if specified
+          if (rule.monthDay) {
+            const lastDayOfMonth = new Date(nextDate.getFullYear(), nextDate.getMonth() + 1, 0).getDate();
+            nextDate.setDate(Math.min(rule.monthDay, lastDayOfMonth));
+          }
+          break;
+        case 'custom':
+          nextDate = new Date(currentDate);
+          if (rule.customDays) nextDate = addDays(nextDate, rule.customDays * interval);
+          if (rule.customWeeks) nextDate = addWeeks(nextDate, rule.customWeeks * interval);
+          if (rule.customMonths) nextDate = addMonths(nextDate, rule.customMonths * interval);
+          break;
+        default:
+          return events;
+      }
+      
+      // Stop if we've reached or passed the end date
+      if (endCondition && isAfter(nextDate, endCondition)) {
+        break;
+      }
+      
+      events.push(new Date(nextDate));
+      currentDate = nextDate;
+    }
+    
+    return events;
+  };
+
+  const showWorkoutNotification = (exercise: string, duration: number) => {
+    // Check the latest setting (covers case where Profile toggled while this page is open)
+    let enabled = notificationsEnabled;
+    try {
+      const saved = localStorage.getItem('notificationsEnabled');
+      if (saved !== null) enabled = JSON.parse(saved);
+    } catch {
+      // ignore parse errors
+    }
+    if (!enabled) return;
+
+    // Use in-app Notification Center for consistent styling
+    notificationService.show({
+      title: 'Workout Logged',
+      message: `Great job! You've logged ${duration} minutes of ${exercise}`,
+      type: 'celebration',
+      icon: '✅',
+      duration: 4000,
+    });
+  };
+
+
+
   const handleSaveWorkout = async () => {
     try {
       setLoading(true);
+      setError("");
 
-      const workoutData = {
-        exercise: formData.exercise || formData.title,
-        duration: formData.duration,
-        date: formData.start,
-        caloriesBurned: calculateCalories(
-          formData.exercise || formData.title,
-          formData.duration
-        ),
-      };
+      const workoutPromises = [];
+      
+      // Clean up the recurrence rule
+      const cleanedRecurrenceRule = cleanRecurrenceRule(formData.recurrenceRule || undefined);
+      
+      // If this is a recurring event, generate all occurrences
+      const eventDates = formData.isRecurring && cleanedRecurrenceRule
+        ? generateRecurringEvents(formData.start, cleanedRecurrenceRule)
+        : [formData.start];
 
-      if (selectedEvent?.id) {
-        // Update existing workout
-        await deleteWorkout(selectedEvent.id);
+      // Create a workout for each date
+      for (const eventDate of eventDates) {
+        // Prepare the payload that matches WorkoutLog requirements
+        const workoutToSave: Omit<WorkoutLog, "id" | "userId" | "createdAt"> = {
+          exercise: formData.exercise || formData.title,
+          duration: formData.duration,
+          intensity: formData.intensity || "moderate",
+          caloriesBurned: calculateCalories(
+            formData.exercise || formData.title,
+            formData.duration
+          ),
+          date: eventDate,
+        };
+
+        // If editing an existing event in a series, delete it first
+        if (selectedEvent?.id && !formData.isRecurring) {
+          await deleteWorkout(selectedEvent.id);
+        }
+
+        workoutPromises.push(saveWorkout(workoutToSave));
       }
 
-      await saveWorkout(workoutData);
+      // Wait for all workouts to be saved
+      await Promise.all(workoutPromises);
+      
+      // Show notification for the saved workout
+      if (formData.exercise || formData.title) {
+        const exerciseName = formData.exercise || formData.title || 'workout';
+        showWorkoutNotification(exerciseName, formData.duration);
+      }
+      
+      // Reload all workouts
       await loadWorkouts();
       setShowModal(false);
       resetForm();
@@ -325,22 +536,38 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
     }
   };
 
-  const handleDeleteWorkout = async () => {
-    if (!selectedEvent?.id) return;
+  const handleDeleteWorkout = async (id: string) => {
+    try {
+      setLoading(true);
+      await deleteWorkout(id);
+      await loadWorkouts();
+      notification.success({
+        message: 'Workout Deleted',
+        description: 'The workout has been successfully deleted.',
+        placement: 'topRight',
+      });
+    } catch (err) {
+      setError("Failed to delete workout");
+      console.error("Error deleting workout:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    if (window.confirm("Are you sure you want to delete this workout?")) {
-      try {
-        setLoading(true);
-        await deleteWorkout(selectedEvent.id);
-        await loadWorkouts();
-        setShowModal(false);
-        resetForm();
-      } catch (err) {
-        setError("Failed to delete workout");
-        console.error("Error deleting workout:", err);
-      } finally {
-        setLoading(false);
-      }
+  const handleDeleteAllWorkouts = async () => {
+    try {
+      setLoading(true);
+      const allWorkouts = await getUserWorkouts();
+      await Promise.all(allWorkouts.map(workout => 
+        workout.id ? deleteWorkout(workout.id) : Promise.resolve()
+      ));
+      await loadWorkouts();
+      setShowDeleteConfirm(false);
+    } catch (err) {
+      setError("Failed to delete all workouts");
+      console.error("Error deleting all workouts:", err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -358,6 +585,8 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
       intensity: template.intensity,
       category: template.category,
       notes: `${template.name} workout session`,
+      isRecurring: false,
+      recurrenceRule: null,
     });
 
     setSelectedEvent(null); // Clear any selected event
@@ -371,9 +600,11 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
       start: new Date(),
       end: new Date(),
       duration: 30,
-      intensity: "medium",
+      intensity: "moderate",
       category: "cardio",
       notes: "",
+      isRecurring: false,
+      recurrenceRule: null,
     });
     setSelectedEvent(null);
   };
@@ -460,8 +691,18 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
                   });
                   setShowModal(true);
                 }}
+                className="me-2"
               >
                 <FaPlus /> Add Workout
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => setShowDeleteConfirm(true)}
+                disabled={events.length === 0 || loading}
+                className="delete-all-btn"
+              >
+                <FaTrash /> Delete All
               </Button>
             </div>
           </div>
@@ -607,12 +848,12 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
                     onChange={(e) =>
                       setFormData({
                         ...formData,
-                        intensity: e.target.value as "low" | "medium" | "high",
+                        intensity: e.target.value as "low" | "moderate" | "high",
                       })
                     }
                   >
                     <option value="low">Low</option>
-                    <option value="medium">Medium</option>
+                    <option value="moderate">Moderate</option>
                     <option value="high">High</option>
                   </Form.Select>
                 </Form.Group>
@@ -689,6 +930,17 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
                 placeholder="Add any notes about this workout..."
               />
             </Form.Group>
+
+            <RecurrenceOptions
+              value={formData.recurrenceRule || null}
+              onChange={(rule) => {
+                setFormData(prev => ({
+                  ...prev,
+                  isRecurring: rule !== null,
+                  recurrenceRule: rule
+                }));
+              }}
+            />
           </Form>
         </Modal.Body>
         <Modal.Footer>
@@ -696,7 +948,11 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
             {selectedEvent && (
               <Button
                 variant="danger"
-                onClick={handleDeleteWorkout}
+                onClick={() => {
+                  if (selectedEvent?.id) {
+                    handleDeleteWorkout(selectedEvent.id);
+                  }
+                }}
                 disabled={loading}
               >
                 <FaTrash /> Delete
@@ -715,6 +971,47 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
               </Button>
             </div>
           </div>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        show={showDeleteConfirm}
+        onHide={() => !loading && setShowDeleteConfirm(false)}
+        centered
+      >
+        <Modal.Header closeButton closeVariant={loading ? 'white' : undefined}>
+          <Modal.Title className="text-danger">
+            <FaExclamationTriangle className="me-2" />
+            Delete All Workouts
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p>Are you sure you want to delete <strong>all</strong> your workouts? This action cannot be undone.</p>
+          <p className="text-muted">This will remove {events.length} workout{events.length !== 1 ? 's' : ''} from your calendar.</p>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="outline-secondary"
+            onClick={() => setShowDeleteConfirm(false)}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={handleDeleteAllWorkouts}
+            disabled={loading}
+          >
+            {loading ? (
+              <>
+                <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                Deleting...
+              </>
+            ) : (
+              'Delete All Workouts'
+            )}
+          </Button>
         </Modal.Footer>
       </Modal>
     </div>
