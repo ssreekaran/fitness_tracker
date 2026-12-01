@@ -4,6 +4,13 @@ name: Preview Deploy to Firebase
 # (e.g. https://fitness-tracker-clean--pr-4-XXXX.web.app) so changes can be
 # checked in a browser without touching the live site.
 # The live deploy workflow (deploy.yml) only runs on pushes to main.
+#
+# Fix 2026-11-30: the old "Check if Firebase service account is available"
+# step interpolated the multi-line JSON secret directly into the shell:
+#   if [ -n "${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}" ]; then
+# The JSON's own double quotes break that test ("[: too many arguments"),
+# so the check always reported the secret as missing, even when it was set.
+# The secret is now passed via env: instead, which GitHub handles safely.
 
 on:
   pull_request:
@@ -39,8 +46,10 @@ jobs:
 
       - name: Check if Firebase service account is available
         id: check-firebase-secret
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}
         run: |
-          if [ -n "${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_TRACKER_CLEAN }}" ]; then
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
             echo "firebase-available=true" >> $GITHUB_OUTPUT
           else
             echo "firebase-available=false" >> $GITHUB_OUTPUT
