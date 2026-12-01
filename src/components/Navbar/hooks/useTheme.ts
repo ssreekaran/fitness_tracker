@@ -21,9 +21,14 @@ export const useTheme = () => {
     if (isDarkMode) {
       root.classList.add('dark');
       root.setAttribute('data-theme', 'dark');
+      // Bootstrap 5.3 only flips its own variables (--bs-body-bg etc.)
+      // under [data-bs-theme="dark"]; without this the body stays white
+      // while :root.dark flips text to white.
+      root.setAttribute('data-bs-theme', 'dark');
     } else {
       root.classList.remove('dark');
       root.setAttribute('data-theme', 'light');
+      root.setAttribute('data-bs-theme', 'light');
     }
 
     // Save preference to localStorage

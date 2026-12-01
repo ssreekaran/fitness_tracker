@@ -456,3 +456,9 @@
   outline-offset: 2px;
   border-radius: 2px;
 }
+
+/* Dark mode: the page gradient's second stop was hard-coded pale
+   (#e0f7fa), so the whole page stayed pale in dark mode. */
+:root.dark .login-page {
+  background: linear-gradient(135deg, #0d1f22 0%, #123a3f 100%);
+}

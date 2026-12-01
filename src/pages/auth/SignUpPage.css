@@ -418,3 +418,9 @@ button[type="submit"]:active {
   outline-offset: 2px;
   border-radius: 2px;
 }
+
+/* Dark mode: the page gradient's second stop was hard-coded pale
+   (#e8d6ff), so the whole page stayed pale in dark mode. */
+:root.dark .signup-page {
+  background: linear-gradient(135deg, #1e0a33 0%, #2d1b4d 100%);
+}

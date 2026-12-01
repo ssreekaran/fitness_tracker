@@ -25,6 +25,21 @@
          app does not depend on third-party CDNs at runtime. The w3.css and
          Google Fonts links previously here were unused and have been removed. -->
     <title>Fitness Tracker - Secure Health & Fitness Management</title>
+    <!-- Pre-paint theme: apply the saved / preferred theme before React
+         mounts, so dark mode does not flash light on first paint. Must
+         match useTheme.ts (class 'dark', data-theme, data-bs-theme). -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('theme');
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          root.setAttribute('data-theme', dark ? 'dark' : 'light');
+          root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
