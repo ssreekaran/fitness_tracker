@@ -9,6 +9,8 @@ import {
   ActivitySummary,
 } from "../services/workoutService";
 import GoalsManager from "../components/fitness/GoalsManager";
+import AchievementsSection from "../components/fitness/AchievementsSection";
+import { getUserGoals, UserGoals } from "../services/goalsService";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import {
   Card,
@@ -46,6 +48,8 @@ const ProfilePage: React.FC = () => {
   const [activityData, setActivityData] = useState<ActivitySummary | null>(
     null
   );
+  const [userGoals, setUserGoals] = useState<UserGoals | null>(null);
+  const [goalsLoading, setGoalsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
   const [error, setError] = useState<string>("");
@@ -79,6 +83,10 @@ const ProfilePage: React.FC = () => {
   const handleGoalsUpdate = () => {
     loadActivityData(); // Refresh activity data when goals are updated
   };
+
+  // "1 day" / "2 days" — the page used to render "Current Streak 1 days".
+  const formatDays = (days: number): string =>
+    `${days} day${days === 1 ? "" : "s"}`;
 
   const handleNotificationToggle = (checked: boolean) => {
     setNotificationsEnabled(checked);
@@ -136,6 +144,24 @@ const ProfilePage: React.FC = () => {
       }
     };
 
+    const loadGoalsDataWithMount = async () => {
+      try {
+        setGoalsLoading(true);
+        const goals = await getUserGoals();
+        if (isMounted) {
+          setUserGoals(goals);
+        }
+      } catch (err) {
+        // Achievements are a nice-to-have section: log and hide it rather
+        // than failing the whole profile page if goals can't load.
+        console.error("Error loading user goals:", err);
+      } finally {
+        if (isMounted) {
+          setGoalsLoading(false);
+        }
+      }
+    };
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (!firebaseUser) {
         navigate("/", { replace: true });
@@ -143,6 +169,7 @@ const ProfilePage: React.FC = () => {
         setUser(firebaseUser);
         loadData();
         loadActivityDataWithMount();
+        loadGoalsDataWithMount();
       }
     });
 
@@ -473,7 +500,7 @@ const ProfilePage: React.FC = () => {
                               }}
                             />
                           ) : activityData ? (
-                            `${activityData.currentStreak.days} days`
+                            formatDays(activityData.currentStreak.days)
                           ) : (
                             <span style={{ opacity: 0.5 }}>
                               0 days{" "}
@@ -499,7 +526,9 @@ const ProfilePage: React.FC = () => {
                               }}
                             />
                           ) : activityData ? (
-                            `Best: ${activityData.currentStreak.bestStreak} days`
+                            `Best: ${formatDays(
+                              activityData.currentStreak.bestStreak
+                            )}`
                           ) : (
                             <span style={{ opacity: 0.5 }}>Best: 0 days</span>
                           )}
@@ -561,6 +590,21 @@ const ProfilePage: React.FC = () => {
               )}
             </Card>
           </Col>
+
+          {/* Achievements — always visible. Achievements used to live only
+              in the GoalsManager "View Achievements" modal, hidden behind
+              the "Customize Goals" toggle above, so an earned achievement
+              was never displayed again after its one-off toast. */}
+          {(userGoals || goalsLoading) && (
+            <Col span={24}>
+              <AchievementsSection
+                achievements={userGoals?.achievements || []}
+                totalPoints={userGoals?.totalPoints || 0}
+                level={userGoals?.level || 1}
+                loading={goalsLoading}
+              />
+            </Col>
+          )}
 
           {/* Goals Management */}
           {showGoalsManager && (

@@ -30,6 +30,23 @@ import {
 // Simple inline components for analytics dashboard
 import "./AnalyticsDashboard.css";
 
+/**
+ * Format a total workout duration in minutes for display.
+ * Rounding to whole hours ("1h") misreports short totals — a single
+ * 30-minute workout showed as "1h". Show minutes below an hour.
+ */
+export const formatDuration = (totalMinutes: number): string => {
+  const minutes = Math.round(totalMinutes);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder === 0 ? `${hours}h` : `${hours}h ${remainder}m`;
+};
+
+/** "1 day" / "2 days" — avoids the "Current Streak 1 days" wording. */
+export const formatDays = (days: number): string =>
+  `${days} day${days === 1 ? "" : "s"}`;
+
 // Simple inline components for now
 const TrendChart: React.FC<{ data: any[]; period: AnalyticsPeriod }> = ({
   data,
@@ -53,13 +70,12 @@ const TrendChart: React.FC<{ data: any[]; period: AnalyticsPeriod }> = ({
         </p>
         <p>
           Total duration:{" "}
-          {Math.round(
+          {formatDuration(
             safeData.reduce(
               (sum: number, d: any) => sum + (d.duration || 0),
               0
-            ) / 60
+            )
           )}
-          h
         </p>
       </div>
     </div>
@@ -429,7 +445,8 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   </div>
                   <div className="metric-label">Current Streak</div>
                   <div className="metric-change">
-                    Best: {dashboardData.streakAnalysis.longestStreak} days
+                    Best:{" "}
+                    {formatDays(dashboardData.streakAnalysis.longestStreak)}
                   </div>
                 </Card.Body>
               </Card>
