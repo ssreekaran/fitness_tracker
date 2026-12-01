@@ -1,9 +1,7 @@
 import { renderWithoutRouter, screen } from "../../utils/test-utils";
 import { vi, describe, it, expect, beforeEach } from "vitest";
-import AnalyticsDashboard, {
-  formatDuration,
-  formatDays,
-} from "../fitness/AnalyticsDashboard";
+import AnalyticsDashboard from "../fitness/AnalyticsDashboard";
+import { formatDuration, formatDays } from "../../utils/format";
 import { getAnalyticsDashboard } from "../../services/analyticsService";
 
 const mockedGetAnalyticsDashboard = vi.mocked(getAnalyticsDashboard);
