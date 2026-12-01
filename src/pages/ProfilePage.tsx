@@ -6,11 +6,16 @@ import { getFitnessData, getBMICategory } from "../services/fitnessService";
 import { FitnessData } from "../services/fitnessService";
 import {
   getActivitySummary,
+  getUserWorkouts,
   ActivitySummary,
 } from "../services/workoutService";
 import GoalsManager from "../components/fitness/GoalsManager";
 import AchievementsSection from "../components/fitness/AchievementsSection";
-import { getUserGoals, UserGoals } from "../services/goalsService";
+import {
+  getUserGoals,
+  checkAchievements,
+  UserGoals,
+} from "../services/goalsService";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import {
   Card,
@@ -150,6 +155,28 @@ const ProfilePage: React.FC = () => {
         const goals = await getUserGoals();
         if (isMounted) {
           setUserGoals(goals);
+        }
+
+        // Backfill: achievements earned while the unlock write was
+        // broken (the write failed on undefined values, but the toast
+        // had already fired) were never persisted. Re-run the check
+        // against the user's real workouts on Profile load, using the
+        // same inputs the post-save check uses, and refresh the
+        // section if anything unlocks. Idempotent — already-unlocked
+        // achievements are skipped — and failures here must not hide
+        // the section, so they are logged, not thrown.
+        try {
+          const workouts = await getUserWorkouts(365);
+          const newlyUnlocked = await checkAchievements({
+            totalWorkouts: workouts.length,
+            currentStreak: 0,
+            completionRate: 0,
+          });
+          if (newlyUnlocked.length > 0 && isMounted) {
+            setUserGoals(await getUserGoals());
+          }
+        } catch (backfillError) {
+          console.error("Error backfilling achievements:", backfillError);
         }
       } catch (err) {
         // Achievements are a nice-to-have section: log and hide it rather
