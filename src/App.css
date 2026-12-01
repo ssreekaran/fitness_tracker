@@ -318,3 +318,80 @@ button:focus-visible {
 .dropdown-item:hover {
   background-color: var(--button-bg); /* Use theme color for hover */
 }
+
+/* Global dark-mode fixes — Nov 2026.
+   Root cause: Bootstrap 5.3 is bundled after App.css, so Bootstrap's
+   body/.nav-link/.dropdown-menu/.form-control rules (which use
+   --bs-body-bg etc., white by default) beat the app's own rules, while
+   :root.dark still flips --text-color to white — white text on a white
+   body. The app also never set data-bs-theme, so Bootstrap never knew
+   it was dark. These overrides use higher-specificity selectors and
+   Bootstrap's own variables, so they win regardless of CSS order.
+   Light mode is untouched: every rule below is scoped to :root.dark /
+   html.dark. */
+:root.dark {
+  --bs-body-bg: #1a1a1a;
+  --bs-body-color: #ffffff;
+  --bs-border-color: #4d4d4d;
+  --bs-link-color: #818cf8;
+  --bs-link-hover-color: #93c5fd;
+  --bs-nav-link-color: #f5f5f5;
+  --bs-nav-link-hover-color: #93c5fd;
+  --bs-dropdown-bg: #2d2d2d;
+  --bs-dropdown-color: #f5f5f5;
+  --bs-dropdown-link-color: #f5f5f5;
+  --bs-dropdown-link-hover-color: #93c5fd;
+  --bs-dropdown-link-hover-bg: #3d3d3d;
+  --bs-dropdown-border-color: #4d4d4d;
+  --bs-tertiary-bg: #2d2d2d;
+  /* Darker hero gradient: the old one was pale translucent blue, which
+     is unreadable with white text when the body behind it is light. */
+  --hero-bg: linear-gradient(135deg, rgba(30, 58, 138, 0.55), rgba(49, 46, 129, 0.5));
+  --hero-border: rgba(100, 108, 255, 0.35);
+}
+
+/* Body background: beats Bootstrap's body rule regardless of load order. */
+html.dark body {
+  background-color: var(--background-color);
+  color: var(--text-color);
+}
+
+/* Header nav links and dropdowns (Bootstrap .nav-link/.dropdown-menu
+   otherwise win on load order). */
+:root.dark .nav-link { color: var(--text); }
+:root.dark .nav-link:hover { color: var(--primary-color); }
+:root.dark .nav-link.active { color: var(--primary-color); }
+:root.dark .dropdown-menu {
+  background: var(--background-secondary);
+  color: var(--text);
+  border-color: var(--border-color);
+}
+:root.dark .dropdown-item { color: var(--text); }
+:root.dark .dropdown-item:hover,
+:root.dark .dropdown-item.active {
+  background: var(--background-hover);
+  color: var(--primary-color);
+}
+
+/* Forms: Bootstrap .form-control otherwise stays white in dark mode. */
+:root.dark .form-control {
+  background-color: var(--background-color);
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+:root.dark .form-control::placeholder { color: var(--text-muted); }
+
+/* Footer was hard-coded light (#f8f9fa / #6c757d). */
+:root.dark .app-footer {
+  background-color: #232323;
+  border-top-color: #333333;
+}
+:root.dark .footer-link,
+:root.dark .footer-separator,
+:root.dark .footer-copyright { color: #a0a0a0; }
+
+/* Healthy Food hero had a hard-coded light gradient. */
+:root.dark .hf-hero {
+  background: var(--hero-bg);
+  border-color: var(--hero-border);
+}
