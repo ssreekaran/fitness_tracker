@@ -9,6 +9,7 @@ import {
   ActivitySummary,
 } from "../services/workoutService";
 import GoalsManager from "../components/fitness/GoalsManager";
+import LoadingSpinner from "../components/common/LoadingSpinner";
 import {
   Card,
   Typography,
@@ -181,19 +182,13 @@ const ProfilePage: React.FC = () => {
     return "#e74c3c";
   };
 
+  // While Firebase auth state is being determined the page previously
+  // showed only bare "Loading..." text, which reads as a blank page.
+  // Use the app's loading screen instead so the wait is visibly a
+  // loading state. (This does not make auth resolve faster — see PR
+  // description — it only makes the wait visible.)
   if (!user) {
-    return (
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          height: "100vh",
-        }}
-      >
-        <div>Loading...</div>
-      </div>
-    );
+    return <LoadingSpinner />;
   }
 
   return (
