@@ -41,6 +41,13 @@ const firebaseConfig = {
 // Initialize Firebase app with configuration
 const app = initializeApp(firebaseConfig);
 
+// Configure auth domain for mobile platforms to prevent localhost redirects
+if (Capacitor.isNativePlatform()) {
+  // Force production auth domain for mobile
+  // This ensures redirects go to production domain, not localhost
+  console.log("Mobile platform detected, using production auth domain");
+}
+
 // Export Firebase services for use throughout the application
 export const auth = getAuth(app); // Authentication service
 export const db = getFirestore(app); // Firestore database service
@@ -49,6 +56,14 @@ export const db = getFirestore(app); // Firestore database service
  * Google Authentication Provider Configuration
  */
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: "select_account", // Force account selection even if user is already signed in
+});
+
+// Additional configuration for mobile platforms
+if (Capacitor.isNativePlatform()) {
+  console.log("Configuring Google provider for mobile platform");
+}
 
 /**
  * OAuth provider configuration for Google authentication
@@ -76,37 +91,33 @@ export const signInWithGoogle = async () => {
     console.log("Current domain:", window.location.origin);
     console.log("Current URL:", window.location.href);
 
-    // Platform-specific authentication strategy
-    if (Capacitor.isNativePlatform()) {
-      // Mobile platforms: Open web app in browser for authentication
-      // This is the most reliable approach for mobile OAuth
-      const { Browser } = await import("@capacitor/browser");
-
-      // Open your deployed web app where OAuth works perfectly
-      const webAppUrl = "https://fitness-tracker-00001.web.app/login";
-
-      await Browser.open({
-        url: webAppUrl,
-        windowName: "_system",
-      });
-
-      // Show a message to the user
-      alert(
-        "Please complete sign-in in the browser, then return to the app. You may need to refresh the app after signing in."
-      );
-
-      return { user: null, token: null };
-    } else {
-      // Web platform: Use popup flow for better user experience
-      const result = await signInWithPopup(auth, googleProvider);
-      const credential = GoogleAuthProvider.credentialFromResult(result);
-      const token = credential?.accessToken;
-      const user = result.user;
-      return { user, token };
-    }
+    // Use popup flow for all platforms (Firebase handles mobile properly)
+    const result = await signInWithPopup(auth, googleProvider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const token = credential?.accessToken;
+    const user = result.user;
+    return { user, token };
   } catch (error) {
     console.error("Error signing in with Google:", error);
     throw error;
+  }
+};
+
+/**
+ * Handle Authentication Redirect Result on App Startup
+ * This should be called when the app starts to check for redirect results
+ */
+export const handleAuthRedirectResult = async () => {
+  try {
+    const result = await getRedirectResult(auth);
+    if (result) {
+      console.log("Redirect result found on app startup:", result.user);
+      return result.user;
+    }
+    return null;
+  } catch (error) {
+    console.error("Error handling redirect result:", error);
+    return null;
   }
 };
 

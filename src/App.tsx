@@ -4,109 +4,75 @@
  * This is the root component that handles:
  * - Routing configuration for all pages
  * - Authentication state management
- * - Lazy loading of page components for better performance
- * - Deep link handling for mobile OAuth redirects
  * - Theme management across route changes
  *
- * The app supports both web and mobile platforms using Capacitor
+ * The app supports both web and mobile platforms using Capacitor.
+ *
+ * Performance note (Nov 2026 audit): navigation previously forced a full
+ * page reload on every route change (see removed NavigationHandler), which
+ * re-downloaded lazy chunks, re-initialised Firebase and left every page
+ * on "Loading..." for several seconds. Navigation is now plain client-side
+ * React Router navigation, and the public pages (Home + calculators) are
+ * imported eagerly so they render immediately.
  */
 
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useCallback } from "react";
 import {
   BrowserRouter as Router,
   Routes,
   Route,
   useNavigate,
-  useLocation,
 } from "react-router-dom";
 import { Navbar } from "./components";
-import Footer from "./components/Footer";
-import ProtectedRoute from "./components/ProtectedRoute";
-import LoadingSpinner from "./components/LoadingSpinner";
-import NotificationCenter from "./components/NotificationCenter";
-import { auth, handleRedirectResult } from "./firebase";
+import Footer from "./components/common/Footer";
+import ProtectedRoute from "./components/common/ProtectedRoute";
+import LoadingSpinner from "./components/common/LoadingSpinner";
+import NotificationCenter from "./components/fitness/NotificationCenter";
+import {
+  auth,
+  handleRedirectResult,
+  handleAuthRedirectResult,
+} from "./firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import "./App.css";
 
-// Lazy load all page components for code splitting and better performance
-// This reduces the initial bundle size and loads pages only when needed
+// Public pages (no authentication required) — imported eagerly so
+// navigating to them does not wait on a lazy chunk download.
+import Home from "./pages/Home";
+import About from "./pages/About";
+import BMICalculator from "./pages/calculators/BMICalculator";
+import BodyFatCalculator from "./pages/calculators/BodyFatCalculator";
+import WeightLossCalculator from "./pages/calculators/WeightLossCalculator";
+import TDEECalculator from "./pages/calculators/TDEECalculator";
+import MacroCalculator from "./pages/calculators/MacroCalculator";
+import OneRepMaxCalculator from "./pages/calculators/OneRepMaxCalculator";
+import HeartRateZoneCalculator from "./pages/calculators/HeartRateZoneCalculator";
+import ContactUs from "./pages/ContactUs";
+import FoodDatabase from "./pages/nutrition/FoodDatabase";
+import HealthyFood from "./pages/nutrition/HealthyFood";
+import NotFound from "./pages/NotFound";
 
-// Public pages (no authentication required)
-const Home = lazy(() => import("./pages/Home"));
-const About = lazy(() => import("./pages/About"));
-
-// Health calculators (public access)
-const BMICalculator = lazy(() => import("./pages/BMICalculator"));
-const BodyFatCalculator = lazy(() => import("./pages/BodyFatCalculator"));
-const WeightLossCalculator = lazy(() => import("./pages/WeightLossCalculator"));
-const TDEECalculator = lazy(() => import("./pages/TDEECalculator"));
-const MacroCalculator = lazy(() => import("./pages/MacroCalculator"));
-const OneRepMaxCalculator = lazy(() => import("./pages/OneRepMaxCalculator"));
-const HeartRateZoneCalculator = lazy(
-  () => import("./pages/HeartRateZoneCalculator")
+// Authentication pages — lazy-loaded, only needed when signing in/up.
+const SignUpPage = lazy(() => import("./pages/auth/SignUpPage"));
+const LoginPage = lazy(() => import("./pages/auth/LoginPage"));
+const ForgotPasswordPage = lazy(
+  () => import("./pages/auth/ForgotPasswordPage")
 );
-
-// Authentication pages
-const SignUpPage = lazy(() => import("./pages/SignUpPage"));
-const LoginPage = lazy(() => import("./pages/LoginPage"));
-const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 
-// Information and database pages
-const ContactUs = lazy(() => import("./pages/ContactUs"));
-const FoodDatabase = lazy(() => import("./pages/FoodDatabase"));
-const HealthyFood = lazy(() => import("./pages/HealthyFood"));
-const DietRecommendations = lazy(() => import("./pages/DietRecommendations"));
-const WorkoutRecommendations = lazy(
-  () => import("./pages/WorkoutRecommendations")
-);
-
-// Protected pages (authentication required)
-const PersonalFitness = lazy(() => import("./pages/PersonalFitness"));
-const CalorieTracker = lazy(() => import("./pages/CalorieTracker"));
-const WorkoutPlanner = lazy(() => import("./pages/WorkoutPlanner"));
-const AIWorkoutPlanner = lazy(() => import("./pages/AIWorkoutPlanner"));
+// Protected pages (authentication required) — lazy-loaded.
+const PersonalFitness = lazy(() => import("./pages/fitness/PersonalFitness"));
+const CalorieTracker = lazy(() => import("./pages/nutrition/CalorieTracker"));
+const WorkoutPlanner = lazy(() => import("./pages/fitness/WorkoutPlanner"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 
 /**
  * Legal pages components
- * These components render legal documents in iframes for better security and isolation
  */
-const PrivacyPolicy = () => (
-  <div className="legal-page">
-    <iframe
-      src="/legal/privacy-policy.html"
-      title="Privacy Policy"
-      className="legal-iframe"
-    />
-  </div>
-);
-
-const TermsOfService = () => (
-  <div className="legal-page">
-    <iframe
-      src="/legal/terms-of-service.html"
-      title="Terms of Service"
-      className="legal-iframe"
-    />
-  </div>
-);
-
-/**
- * Deep link handler for OAuth redirects in mobile apps
- * Handles OAuth callbacks when the app is opened from external URLs
- */
-const handleDeepLink = (url: string) => {
-  console.log("Deep link received:", url);
-
-  if (url.includes("__/auth/handler") || url.includes("firebaseapp.com")) {
-    // This is a Firebase auth redirect, let Firebase handle it automatically
-    // The auth state change listener will handle the successful login
-    return;
-  }
-};
+import PrivacyPolicy from "./pages/legal/PrivacyPolicy";
+import TermsOfService from "./pages/legal/TermsOfService";
 
 /**
  * AppContent Component
@@ -121,6 +87,52 @@ const handleDeepLink = (url: string) => {
 const AppContent = () => {
   const navigate = useNavigate();
 
+  /**
+   * Deep link handler for OAuth redirects in mobile apps
+   * Handles OAuth callbacks when the app is opened from external URLs
+   */
+  const handleDeepLink = useCallback(
+    (url: string) => {
+      console.log("Deep link received:", url);
+
+      if (url.includes("__/auth/handler") || url.includes("firebaseapp.com")) {
+        // This is a Firebase auth redirect, let Firebase handle it automatically
+        // The auth state change listener will handle the successful login
+        return;
+      }
+
+      // Handle mobile authentication success
+      if (url.includes("auth-success")) {
+        console.log("Mobile authentication completed, checking auth state...");
+
+        // The user completed authentication in the browser
+        // We need to trigger a re-authentication in the mobile app
+        // Force a check of the authentication state
+        setTimeout(async () => {
+          try {
+            // Force reload the auth state
+            await auth.authStateReady();
+            const currentUser = auth.currentUser;
+
+            if (currentUser) {
+              console.log("User is authenticated:", currentUser);
+              navigate("/");
+            } else {
+              console.log(
+                "User not authenticated in mobile app, need to sign in again"
+              );
+              // The authentication didn't transfer, which is expected
+              // The user will need to use the regular mobile auth flow
+            }
+          } catch (error) {
+            console.error("Error checking auth state:", error);
+          }
+        }, 1000);
+      }
+    },
+    [navigate]
+  );
+
   useEffect(() => {
     /**
      * Handle Firebase authentication redirect results
@@ -128,6 +140,18 @@ const AppContent = () => {
      */
     const handleAuthRedirect = async () => {
       try {
+        // Check for redirect results (for mobile)
+        const redirectUser = await handleAuthRedirectResult();
+        if (redirectUser) {
+          console.log(
+            "Mobile redirect authentication successful:",
+            redirectUser
+          );
+          navigate("/");
+          return;
+        }
+
+        // Fallback to original method
         const result = await handleRedirectResult();
         if (result?.user) {
           // Redirect to home page after successful authentication
@@ -177,7 +201,7 @@ const AppContent = () => {
         deepLinkListenerPromise.then((listener) => listener.remove());
       }
     };
-  }, [navigate]);
+  }, [navigate, handleDeepLink]);
 
   return (
     <div className="app">
@@ -188,7 +212,6 @@ const AppContent = () => {
           fallback={
             <div className="page-loading">
               <LoadingSpinner />
-              <p>Loading...</p>
             </div>
           }
         >
@@ -227,14 +250,6 @@ const AppContent = () => {
               element={<TermsOfService />}
             />
             <Route
-              path="/diet-recommendations"
-              element={<DietRecommendations />}
-            />
-            <Route
-              path="/workout-recommendations"
-              element={<WorkoutRecommendations />}
-            />
-            <Route
               path="/personal-fitness"
               element={
                 <ProtectedRoute>
@@ -259,14 +274,6 @@ const AppContent = () => {
               }
             />
             <Route
-              path="/ai-workout-planner"
-              element={
-                <ProtectedRoute>
-                  <AIWorkoutPlanner />
-                </ProtectedRoute>
-              }
-            />
-            <Route
               path="/settings"
               element={
                 <ProtectedRoute>
@@ -274,6 +281,8 @@ const AppContent = () => {
                 </ProtectedRoute>
               }
             />
+            {/* Unknown URLs show a helpful 404 page instead of a blank page. */}
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
@@ -285,28 +294,9 @@ const AppContent = () => {
 function App() {
   return (
     <Router>
-      <AppWithLocation />
+      <AppContent />
     </Router>
   );
-}
-
-/**
- * AppWithLocation Component
- *
- * Wrapper component that handles theme management across route changes
- * Ensures consistent theming when navigating between pages
- */
-function AppWithLocation() {
-  const location = useLocation();
-
-  useEffect(() => {
-    // Apply appropriate theme colors when route changes
-    // This ensures consistent background colors across all pages
-    const isDark = document.documentElement.classList.contains("dark");
-    document.body.style.backgroundColor = isDark ? "#1a1a1a" : "#ffffff";
-  }, [location.pathname]);
-
-  return <AppContent />;
 }
 
 export default App;

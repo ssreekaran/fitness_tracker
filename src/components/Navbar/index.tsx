@@ -60,15 +60,6 @@ const Navbar: React.FC = () => {
       ],
     },
     {
-      title: "AI Tools",
-      path: "#",
-      children: [
-        { title: "AI Workout Planner", path: "/ai-workout-planner" },
-        { title: "Nutrition Coach", path: "/diet-recommendations" },
-        { title: "Fitness Coach", path: "/workout-recommendations" },
-      ],
-    },
-    {
       title: "About Us",
       path: "#",
       children: [
@@ -82,6 +73,7 @@ const Navbar: React.FC = () => {
   const {
     searchQuery,
     showSuggestions,
+    noResults,
     suggestions,
     handleSearchChange,
     handleSearchSubmit,
@@ -103,10 +95,11 @@ const Navbar: React.FC = () => {
         <div className="navbar-header">
           <Link to="/" className="logo">
             <img
-              src="/fitness_tracker_logo6.png"
-              alt="Fitness Tracker"
+              src="/fitness_tracker_logo6_hd.png"
+              alt=""
               className="logo-img"
             />
+            <span className="logo-text">Fitness Tracker</span>
           </Link>
 
           <button
@@ -132,6 +125,7 @@ const Navbar: React.FC = () => {
                 onSearchChange={handleSearchChange}
                 onSearchSubmit={handleSearchSubmit}
                 showSuggestions={showSuggestions}
+                noResults={noResults}
                 suggestions={suggestions}
                 onSuggestionClick={handleSuggestionClick}
               />
