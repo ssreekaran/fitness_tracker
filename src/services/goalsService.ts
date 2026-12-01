@@ -507,6 +507,23 @@ const DEFAULT_GOALS: Omit<
 };
 
 /**
+ * Convert a Firestore Timestamp (or Date / date string) to a Date.
+ * Firestore returns timestamp fields as Timestamp objects, which do not
+ * have toLocaleDateString() — callers that format achievement unlock
+ * dates need real Dates, so normalize here instead of at every call site.
+ */
+const toDateValue = (value: unknown): Date | undefined => {
+  if (!value) return undefined;
+  if (value instanceof Date) return value;
+  if (value instanceof Timestamp) return value.toDate();
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+  return undefined;
+};
+
+/**
  * Retrieve user's fitness goals from Firestore
  *
  * If no goals exist for the user, creates default goals automatically.
@@ -534,7 +551,15 @@ export const getUserGoals = async (): Promise<UserGoals> => {
         ...data,
         createdAt: data.createdAt?.toDate(),
         updatedAt: data.updatedAt?.toDate(),
-        achievements: data.achievements || DEFAULT_ACHIEVEMENTS,
+        // Normalize unlockedAt: Firestore stores it as a Timestamp, which
+        // has no toLocaleDateString(). Without this, rendering an unlocked
+        // achievement's date (e.g. in the GoalsManager modal) throws.
+        achievements: (data.achievements || DEFAULT_ACHIEVEMENTS).map(
+          (achievement: Achievement) => ({
+            ...achievement,
+            unlockedAt: toDateValue(achievement.unlockedAt),
+          })
+        ),
         totalPoints: data.totalPoints || 0,
         level: data.level || 1,
         customGoals:

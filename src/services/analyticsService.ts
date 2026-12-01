@@ -223,11 +223,28 @@ export const analyzeGoalPerformance = async (): Promise<GoalAnalytics[]> => {
       const weeklyProgress = calculateWeeklyProgress(goal, workouts);
       const monthlyProgress = calculateMonthlyProgress(goal, workouts);
 
+      // completionRate must be derived from actual workouts, not from the
+      // stored performance snapshot: nothing updates that snapshot when a
+      // workout is saved, so it stays at its default of 0 forever and the
+      // dashboard showed 0% for a goal that was actually 1/3 complete.
+      // weeklyProgress/monthlyProgress are ordered oldest-first, so the
+      // last entry is the current week/month.
+      let completionRate = performance.completionRate;
+      if (goal.type === "weekly" && weeklyProgress.length > 0) {
+        completionRate = Math.round(
+          weeklyProgress[weeklyProgress.length - 1]
+        );
+      } else if (goal.type === "monthly" && monthlyProgress.length > 0) {
+        completionRate = Math.round(
+          monthlyProgress[monthlyProgress.length - 1]
+        );
+      }
+
       return {
         goalId: goal.id,
         goalName: goal.name,
         category: goal.category,
-        completionRate: performance.completionRate,
+        completionRate,
         averageProgress: performance.averageProgress,
         bestStreak: performance.bestStreak,
         currentStreak: performance.currentStreak,
