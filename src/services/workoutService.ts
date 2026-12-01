@@ -311,8 +311,14 @@ export interface ActivitySummary {
  * and completionRate: 0, so streak and consistency achievements could
  * never unlock. Morning workouts use the workout's local hour — the log
  * form records a local date-time, and "morning" means before 9 AM.
- * Monthly completion is this calendar month's workouts against the
- * monthly target implied by the weekly target (weekly target x 4).
+ * Monthly completion is the BEST calendar month's workouts against the
+ * monthly target implied by the weekly target (weekly target x 4), not
+ * just the current month's: achievements are earned once, so a month
+ * whose goal was completed counts even after that month ends. Counting
+ * only the current month meant a completed past month was never
+ * evaluated — e.g. 19 workouts in November (158% of the 12 target)
+ * scored 8% on Dec 1 because only the single Dec 1 workout counted,
+ * so Monthly Champion could never unlock for it.
  */
 export const buildAchievementWorkoutData = async (
   workouts?: WorkoutLog[]
@@ -340,11 +346,19 @@ export const buildAchievementWorkoutData = async (
   } catch {
     // Fall back to the default target if goals can't load.
   }
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthWorkouts = workoutDates.filter((d) => d >= monthStart).length;
+  // Best month's completion, not just the current month's: a month
+  // whose goal was completed counts even after it ends (same earned-once
+  // rule as the streak achievements). Grouping by local calendar month
+  // so a workout's month never depends on UTC offsets.
+  const workoutsByMonth = new Map<string, number>();
+  for (const d of workoutDates) {
+    const key = `${d.getFullYear()}-${d.getMonth()}`;
+    workoutsByMonth.set(key, (workoutsByMonth.get(key) ?? 0) + 1);
+  }
+  const bestMonthWorkouts = Math.max(0, ...workoutsByMonth.values());
   const completionRate = Math.min(
     100,
-    Math.round((monthWorkouts / monthlyTarget) * 100)
+    Math.round((bestMonthWorkouts / monthlyTarget) * 100)
   );
 
   return {
