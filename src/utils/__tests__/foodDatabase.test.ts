@@ -40,20 +40,55 @@ describe("getFoodCategory", () => {
       UNKNOWN_CATEGORY
     );
   });
+
+  it("maps a food with only a FoodGroupID to the official group name", () => {
+    expect(getFoodCategory(food({ FoodGroupID: "9" }))).toBe(
+      "Fruits and fruit juices"
+    );
+    expect(getFoodCategory(food({ FoodGroupID: "22" }))).toBe("Mixed Dishes");
+    expect(getFoodCategory(food({ FoodGroupID: "25" }))).toBe("Snacks");
+    expect(getFoodCategory(food({ FoodGroupID: "1" }))).toBe(
+      "Dairy and Egg Products"
+    );
+  });
+
+  it("falls back to the ID lookup when the stored name is empty, as on the live documents", () => {
+    expect(
+      getFoodCategory(food({ FoodGroupID: "1", FoodGroupName: "" }))
+    ).toBe("Dairy and Egg Products");
+  });
+
+  it("falls back to Other for an unknown or missing group ID", () => {
+    expect(getFoodCategory(food({ FoodGroupID: "99" }))).toBe(
+      UNKNOWN_CATEGORY
+    );
+    // There is no group 23 or 24 in the CNF list.
+    expect(getFoodCategory(food({ FoodGroupID: "23" }))).toBe(
+      UNKNOWN_CATEGORY
+    );
+  });
+
+  it("prefers a stored group name over the ID lookup", () => {
+    expect(
+      getFoodCategory(
+        food({ FoodGroupID: "9", FoodGroupName: "Custom Group" })
+      )
+    ).toBe("Custom Group");
+  });
 });
 
 describe("deriveCategories", () => {
-  it("counts foods per category, sorted alphabetically", () => {
+  it("counts foods per category from FoodGroupID, sorted alphabetically", () => {
     const foods = [
-      food({ FoodID: "1", FoodGroupName: "Vegetables" }),
-      food({ FoodID: "2", FoodGroupName: "Fruits and Fruit Juices" }),
-      food({ FoodID: "3", FoodGroupName: "Vegetables" }),
+      food({ FoodID: "1", FoodGroupID: "11" }),
+      food({ FoodID: "2", FoodGroupID: "9" }),
+      food({ FoodID: "3", FoodGroupID: "11" }),
       food({ FoodID: "4" }),
     ];
     expect(deriveCategories(foods)).toEqual([
-      { name: "Fruits and Fruit Juices", count: 1 },
+      { name: "Fruits and fruit juices", count: 1 },
       { name: "Other", count: 1 },
-      { name: "Vegetables", count: 2 },
+      { name: "Vegetables and Vegetable Products", count: 2 },
     ]);
   });
 

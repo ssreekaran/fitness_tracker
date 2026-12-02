@@ -20,7 +20,10 @@ const mockFoods = [
   {
     FoodID: "100",
     FoodDescription: "Apples, raw",
-    FoodGroupName: "Fruits and Fruit Juices",
+    // Live shape: the stored FoodGroupName is empty and the group
+    // comes from FoodGroupID (9 = Fruits and fruit juices).
+    FoodGroupID: "9",
+    FoodGroupName: "",
     Nutrients: [
       { NutrientID: "208", NutrientName: "Energy", NutrientSymbol: "Energy", Unit: "kcal", NutrientValue: "52" },
       { NutrientID: "203", NutrientName: "Protein", NutrientSymbol: "Protein", Unit: "g", NutrientValue: "0.3" },
@@ -31,7 +34,8 @@ const mockFoods = [
   {
     FoodID: "50",
     FoodDescription: "Chicken, roasted",
-    FoodGroupName: "Poultry Products",
+    FoodGroupID: "5",
+    FoodGroupName: "",
     Nutrients: [
       { NutrientID: "208", NutrientName: "Energy", NutrientSymbol: "Energy", Unit: "kcal", NutrientValue: "200" },
       { NutrientID: "203", NutrientName: "Protein", NutrientSymbol: "Protein", Unit: "g", NutrientValue: "30" },
@@ -42,7 +46,8 @@ const mockFoods = [
   {
     FoodID: "200",
     FoodDescription: "Rice, white, cooked",
-    FoodGroupName: "Cereal Grains and Pasta",
+    FoodGroupID: "20",
+    FoodGroupName: "",
     Nutrients: [
       { NutrientID: "208", NutrientName: "Energy", NutrientSymbol: "Energy", Unit: "kcal", NutrientValue: "130" },
       { NutrientID: "203", NutrientName: "Protein", NutrientSymbol: "Protein", Unit: "g", NutrientValue: "2.7" },
@@ -101,7 +106,7 @@ describe("FoodDatabase", () => {
     );
   };
 
-  it("lists foods sorted by Food Code and offers the stored food groups as categories", async () => {
+  it("lists foods sorted by Food Code and offers the ID-derived food groups as categories", async () => {
     await renderPage();
     expect(rowDescriptions()).toEqual([
       "Chicken, roasted",
@@ -111,7 +116,8 @@ describe("FoodDatabase", () => {
     ]);
     const select = screen.getByLabelText("Category");
     expect(select).toHaveValue("All");
-    expect(screen.getByRole("option", { name: "Fruits and Fruit Juices (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Cereals, Grains and Pasta (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Fruits and fruit juices (1)" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Poultry Products (1)" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Other (1)" })).toBeInTheDocument();
   });
@@ -130,6 +136,15 @@ describe("FoodDatabase", () => {
     await user.clear(screen.getByLabelText("Search food name or code"));
     await user.type(screen.getByLabelText("Search food name or code"), "chicken");
     expect(rowDescriptions()).toEqual(["Chicken, roasted"]);
+  });
+
+  it("filters by an ID-derived category", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.selectOptions(screen.getByLabelText("Category"), "Cereals, Grains and Pasta");
+    expect(rowDescriptions()).toEqual(["Rice, white, cooked"]);
+    expect(screen.getByText("Showing 1-1 of 1 foods")).toBeInTheDocument();
   });
 
   it("sorts by a nutrient column when its header is clicked", async () => {

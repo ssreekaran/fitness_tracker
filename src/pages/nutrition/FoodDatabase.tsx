@@ -8,6 +8,7 @@ import { addFoodEntry } from "../../services/foodService";
 import {
   buildFoodLogEntry,
   deriveCategories,
+  getFoodCategory,
   getNutrientValue,
   sortFoods,
   DatabaseFood,
@@ -115,9 +116,7 @@ const FoodDatabase: React.FC = () => {
     if (category === "All") {
       return true;
     }
-    return (
-      (f.FoodGroupName?.trim() || "Other") === category
-    );
+    return getFoodCategory(f) === category;
   });
 
   // Reset to page 1 when search or category changes
