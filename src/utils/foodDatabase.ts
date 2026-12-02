@@ -3,12 +3,19 @@
  *
  * The Canadian Nutrient File data in Firestore carries, per food:
  * - FoodID / FoodDescription
- * - FoodGroupID / FoodGroupName (the CNF food group, e.g. "Fruits and
- *   Fruit Juices"). The page stopped displaying the group column in
- *   April 2025, but the fields are still on the stored documents, so
- *   the category filter below can use them. Foods without a group
- *   fall under "Other" rather than disappearing from the list.
+ * - FoodGroupID (the CNF food group number, e.g. "9" for Fruits and
+ *   fruit juices) — and a FoodGroupName field that is stored EMPTY
+ *   on the documents (verified Dec 2026: the transfer that populated
+ *   the `foods` collection never filled it in), so the category
+ *   filter cannot read the name from the document.
  * - Nutrients[] with NutrientID / NutrientValue (values per 100 g).
+ *
+ * The group names therefore come from the official CNF FOOD GROUP
+ * list instead: public/cnf-fcen-csv/FOOD GROUP.csv in this repo
+ * (Health Canada, Canadian Nutrient File), keyed by FoodGroupID
+ * below. A stored non-empty FoodGroupName still wins if a document
+ * ever carries one. Foods with no (or an unknown) group ID fall
+ * under "Other" rather than disappearing from the list.
  *
  * Nothing here touches Firestore, so it is unit-testable in isolation.
  */
@@ -40,10 +47,49 @@ export const MACRO_NUTRIENT_IDS = {
   fat: "204", // Total fat (g)
 } as const;
 
+/**
+ * Official CNF food-group names by FoodGroupID, transcribed from
+ * public/cnf-fcen-csv/FOOD GROUP.csv (Health Canada, Canadian
+ * Nutrient File). IDs are not contiguous: there is no group 23 or
+ * 24 in the CNF list.
+ */
+export const CNF_FOOD_GROUPS: Record<string, string> = {
+  "1": "Dairy and Egg Products",
+  "2": "Spices and Herbs",
+  "3": "Babyfoods",
+  "4": "Fats and Oils",
+  "5": "Poultry Products",
+  "6": "Soups, Sauces and Gravies",
+  "7": "Sausages and Luncheon meats",
+  "8": "Breakfast cereals",
+  "9": "Fruits and fruit juices",
+  "10": "Pork Products",
+  "11": "Vegetables and Vegetable Products",
+  "12": "Nuts and Seeds",
+  "13": "Beef Products",
+  "14": "Beverages",
+  "15": "Finfish and Shellfish Products",
+  "16": "Legumes and Legume Products",
+  "17": "Lamb, Veal and Game",
+  "18": "Baked Products",
+  "19": "Sweets",
+  "20": "Cereals, Grains and Pasta",
+  "21": "Fast Foods",
+  "22": "Mixed Dishes",
+  "25": "Snacks",
+};
+
 /** Category a food belongs to for the filter; never empty. */
 export function getFoodCategory(food: DatabaseFood): string {
-  const group = food.FoodGroupName?.trim();
-  return group ? group : UNKNOWN_CATEGORY;
+  const storedName = food.FoodGroupName?.trim();
+  if (storedName) {
+    return storedName;
+  }
+  const groupId = food.FoodGroupID?.trim();
+  if (groupId) {
+    return CNF_FOOD_GROUPS[groupId] ?? UNKNOWN_CATEGORY;
+  }
+  return UNKNOWN_CATEGORY;
 }
 
 export interface FoodCategory {
