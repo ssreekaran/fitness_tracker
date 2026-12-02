@@ -1,31 +1,43 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { collection, getDocs, query } from "firebase/firestore";
 import { db } from "../../firebase";
 import "./FoodDatabase.css";
-import { FaSearch, FaInfoCircle } from "react-icons/fa";
+import { FaSearch, FaInfoCircle, FaSort, FaSortUp, FaSortDown } from "react-icons/fa";
+import { useAuth } from "../../components/Navbar/hooks/useAuth";
+import { addFoodEntry } from "../../services/foodService";
+import {
+  buildFoodLogEntry,
+  deriveCategories,
+  getNutrientValue,
+  sortFoods,
+  DatabaseFood,
+  DatabaseNutrient,
+  SortDirection,
+} from "../../utils/foodDatabase";
 
-interface Nutrient {
-  NutrientID: string;
-  NutrientName: string;
-  NutrientSymbol: string;
-  Unit: string;
-  NutrientValue: string;
-}
+// Re-exported so existing imports of these shapes keep working.
+export type Food = DatabaseFood;
+export type Nutrient = DatabaseNutrient;
 
-interface Food {
-  FoodID: string;
-  FoodDescription: string;
-  Nutrients: Nutrient[];
-}
+const DEFAULT_GRAMS = 100;
 
 const FoodDatabase: React.FC = () => {
+  const { user } = useAuth();
   const [foods, setFoods] = useState<Food[]>([]);
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [sortKey, setSortKey] = useState("FoodID");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [nutrientList, setNutrientList] = useState<Nutrient[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 100;
+  // Grams to log per food, keyed by FoodID; unset means DEFAULT_GRAMS.
+  const [grams, setGrams] = useState<{ [foodId: string]: number }>({});
+  const [addingFoodId, setAddingFoodId] = useState<string | null>(null);
+  const [logSuccess, setLogSuccess] = useState("");
+  const [logError, setLogError] = useState("");
 
   const collectNutrients = (foodsArr: Food[]) => {
     const nutrientMap: { [nutrientID: string]: Nutrient } = {};
@@ -86,6 +98,9 @@ const FoodDatabase: React.FC = () => {
     fetchFoods();
   }, []);
 
+  // Categories present in the loaded data, with food counts.
+  const categories = useMemo(() => deriveCategories(foods), [foods]);
+
   const filteredFoods = foods.filter((f) => {
     const descMatch = f.FoodDescription?.toLowerCase().includes(
       search.toLowerCase()
@@ -94,22 +109,76 @@ const FoodDatabase: React.FC = () => {
       search === ""
         ? true
         : !Number.isNaN(Number(search)) && Number(f.FoodID) === Number(search);
-    return descMatch || codeMatch;
+    if (!(descMatch || codeMatch)) {
+      return false;
+    }
+    if (category === "All") {
+      return true;
+    }
+    return (
+      (f.FoodGroupName?.trim() || "Other") === category
+    );
   });
 
-  // Reset to page 1 when search changes
+  // Reset to page 1 when search or category changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, category]);
+
+  // Sort the filtered results (default: Food Code, ascending).
+  const sortedFoods = useMemo(
+    () => sortFoods(filteredFoods, sortKey, sortDirection),
+    [filteredFoods, sortKey, sortDirection]
+  );
+
+  const handleSort = (key: string) => {
+    if (key === sortKey) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDirection("asc");
+    }
+  };
+
+  const sortIcon = (key: string) => {
+    if (key !== sortKey) {
+      return <FaSort className="sort-icon sort-icon-inactive" aria-hidden />;
+    }
+    return sortDirection === "asc" ? (
+      <FaSortUp className="sort-icon" aria-hidden />
+    ) : (
+      <FaSortDown className="sort-icon" aria-hidden />
+    );
+  };
+
+  const ariaSort = (
+    key: string
+  ): "ascending" | "descending" | "none" => {
+    if (key !== sortKey) {
+      return "none";
+    }
+    return sortDirection === "asc" ? "ascending" : "descending";
+  };
+
+  const sortButtonProps = (key: string, label: string) => ({
+    type: "button" as const,
+    className: "sort-header-btn",
+    onClick: () => handleSort(key),
+    "aria-label": `Sort by ${label} ${
+      sortKey === key
+        ? sortDirection === "asc"
+          ? "descending"
+          : "ascending"
+        : "ascending"
+    }`,
+    title: `Sort by ${label}`,
+  });
 
   // Calculate pagination
-  const totalPages = Math.ceil(filteredFoods.length / itemsPerPage);
+  const totalPages = Math.ceil(sortedFoods.length / itemsPerPage);
   const startIndex = (currentPage - 1) * itemsPerPage;
   const endIndex = startIndex + itemsPerPage;
-  const paginatedFoods = filteredFoods
-    .slice()
-    .sort((a, b) => Number(a.FoodID) - Number(b.FoodID))
-    .slice(startIndex, endIndex);
+  const paginatedFoods = sortedFoods.slice(startIndex, endIndex);
 
   const handlePageChange = (page: number) => {
     setCurrentPage(page);
@@ -150,6 +219,51 @@ const FoodDatabase: React.FC = () => {
     return pages;
   };
 
+  const handleAddToLog = async (foodItem: Food) => {
+    setLogSuccess("");
+    setLogError("");
+    if (!user) {
+      setLogError("Please log in to add foods to your food log.");
+      return;
+    }
+    const gramsToLog = grams[foodItem.FoodID] ?? DEFAULT_GRAMS;
+    if (!gramsToLog || gramsToLog <= 0) {
+      setLogError("Enter a quantity greater than 0 g to add this food.");
+      return;
+    }
+    const now = new Date();
+    const date = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, "0"),
+      String(now.getDate()).padStart(2, "0"),
+    ].join("-");
+    const time = `${String(now.getHours()).padStart(2, "0")}:${String(
+      now.getMinutes()
+    ).padStart(2, "0")}`;
+    setAddingFoodId(foodItem.FoodID);
+    try {
+      const entry = buildFoodLogEntry(
+        foodItem,
+        gramsToLog,
+        user.uid,
+        date,
+        time
+      );
+      await addFoodEntry(entry);
+      setLogSuccess(
+        `Added ${foodItem.FoodDescription} (${gramsToLog} g, ${entry.calories} kcal) to today's food log.`
+      );
+      window.setTimeout(() => setLogSuccess(""), 5000);
+    } catch (error) {
+      console.error("Error adding food to log:", error);
+      setLogError(
+        `Could not add ${foodItem.FoodDescription} to your food log. Please try again.`
+      );
+    } finally {
+      setAddingFoodId(null);
+    }
+  };
+
   return (
     <div className="page-container">
       {/* Hero Section */}
@@ -170,6 +284,7 @@ const FoodDatabase: React.FC = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="food-search-input"
+              aria-label="Search food name or code"
             />
           </div>
         </div>
@@ -199,6 +314,43 @@ const FoodDatabase: React.FC = () => {
               column header; &ldquo;—&rdquo; means no value is listed for that
               food.
             </p>
+
+            <div className="food-db-toolbar">
+              <label className="food-db-filter-label" htmlFor="food-category">
+                Category
+              </label>
+              <select
+                id="food-category"
+                className="food-db-filter-select"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                <option value="All">
+                  All categories ({foods.length})
+                </option>
+                {categories.map((cat) => (
+                  <option key={cat.name} value={cat.name}>
+                    {cat.name} ({cat.count})
+                  </option>
+                ))}
+              </select>
+              <span className="food-db-filter-hint">
+                Combine with search — the table shows foods matching both.
+              </span>
+            </div>
+
+            {logSuccess && (
+              <div className="food-db-alert food-db-alert-success" role="status">
+                {logSuccess}{" "}
+                <a href="/calorie-tracker">View your food log</a>
+              </div>
+            )}
+            {logError && (
+              <div className="food-db-alert food-db-alert-error" role="alert">
+                {logError}
+              </div>
+            )}
+
             <div className="food-db-table-wrapper">
               <table className="food-db-table">
                 <colgroup>
@@ -207,41 +359,108 @@ const FoodDatabase: React.FC = () => {
                   {nutrientList.map((_, index) => (
                     <col key={`col-${index}`} style={{ minWidth: "72px" }} />
                   ))}
+                  <col style={{ minWidth: "150px" }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>Food Code</th>
-                    <th>Description</th>
+                    <th aria-sort={ariaSort("FoodID")}>
+                      <button {...sortButtonProps("FoodID", "Food Code")}>
+                        Food Code {sortIcon("FoodID")}
+                      </button>
+                    </th>
+                    <th aria-sort={ariaSort("FoodDescription")}>
+                      <button
+                        {...sortButtonProps("FoodDescription", "Description")}
+                      >
+                        Description {sortIcon("FoodDescription")}
+                      </button>
+                    </th>
                     {nutrientList.map((nutrient) => (
-                      <th key={nutrient.NutrientID} className="sticky-header">
-                        {nutrient.NutrientSymbol || nutrient.NutrientName}
-                        {nutrient.Unit ? (
-                          <span className="nutrient-unit">
-                            {" "}
-                            ({nutrient.Unit})
-                          </span>
-                        ) : null}
+                      <th
+                        key={nutrient.NutrientID}
+                        className="sticky-header"
+                        aria-sort={ariaSort(nutrient.NutrientID)}
+                      >
+                        <button
+                          {...sortButtonProps(
+                            nutrient.NutrientID,
+                            nutrient.NutrientSymbol || nutrient.NutrientName
+                          )}
+                        >
+                          {nutrient.NutrientSymbol || nutrient.NutrientName}
+                          {nutrient.Unit ? (
+                            <span className="nutrient-unit">
+                              {" "}
+                              ({nutrient.Unit})
+                            </span>
+                          ) : null}{" "}
+                          {sortIcon(nutrient.NutrientID)}
+                        </button>
                       </th>
                     ))}
+                    <th>Add to log</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedFoods.map((food) => (
-                    <tr key={food.FoodID}>
-                      <td>{food.FoodID}</td>
-                      <td>{food.FoodDescription}</td>
+                  {paginatedFoods.map((foodItem) => (
+                    <tr key={foodItem.FoodID}>
+                      <td>{foodItem.FoodID}</td>
+                      <td>{foodItem.FoodDescription}</td>
                       {nutrientList.map((nutrient) => {
-                        const found = (food.Nutrients || []).find(
-                          (n) => n.NutrientID === nutrient.NutrientID
+                        const value = getNutrientValue(
+                          foodItem,
+                          nutrient.NutrientID
                         );
                         return (
                           <td key={nutrient.NutrientID}>
-                            {found && found.NutrientValue !== ""
-                              ? found.NutrientValue
-                              : "—"}
+                            {value !== null ? value : "—"}
                           </td>
                         );
                       })}
+                      <td>
+                        <div className="food-db-add">
+                          <label
+                            className="food-db-add-label"
+                            htmlFor={`grams-${foodItem.FoodID}`}
+                          >
+                            g
+                          </label>
+                          <input
+                            id={`grams-${foodItem.FoodID}`}
+                            type="number"
+                            className="food-db-add-grams"
+                            min={1}
+                            step={1}
+                            value={grams[foodItem.FoodID] ?? DEFAULT_GRAMS}
+                            onChange={(e) =>
+                              setGrams((prev) => ({
+                                ...prev,
+                                [foodItem.FoodID]:
+                                  e.target.value === ""
+                                    ? NaN
+                                    : Number(e.target.value),
+                              }))
+                            }
+                            aria-label={`Grams of ${foodItem.FoodDescription} to add`}
+                          />
+                          <button
+                            type="button"
+                            className="food-db-add-btn"
+                            disabled={addingFoodId === foodItem.FoodID}
+                            aria-label={`Add ${foodItem.FoodDescription} to today's food log`}
+                            title={
+                              user
+                                ? `Add ${foodItem.FoodDescription} to today's food log`
+                                : "Log in to add foods to your food log"
+                            }
+                            onClick={() => handleAddToLog(foodItem)}
+                          >
+                            {addingFoodId === foodItem.FoodID
+                              ? "Adding…"
+                              : "Add"}
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -249,9 +468,9 @@ const FoodDatabase: React.FC = () => {
             </div>
             <div className="pagination-info">
               <span>
-                Showing {startIndex + 1}-
-                {Math.min(endIndex, filteredFoods.length)} of{" "}
-                {filteredFoods.length} foods
+                Showing {sortedFoods.length === 0 ? 0 : startIndex + 1}-
+                {Math.min(endIndex, sortedFoods.length)} of{" "}
+                {sortedFoods.length} foods
               </span>
             </div>
 
