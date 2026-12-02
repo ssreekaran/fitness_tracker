@@ -38,10 +38,16 @@
   max-height: 80vh;
   overflow-y: auto;
   z-index: 1000;
+  /* The fixed panel sits over the page, so clicks must pass through
+     everywhere except the header and the notification cards themselves.
+     Previously every direct child (including the list container and the
+     gaps between cards) intercepted clicks, covering calendar tiles
+     underneath until the notifications were cleared. */
   pointer-events: none;
 }
 
-.notification-center > * {
+.notification-center .notification-header,
+.notification-center .notification-item {
   pointer-events: auto;
 }
 
@@ -111,6 +117,7 @@
 .notification-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin-bottom: 4px;
 }

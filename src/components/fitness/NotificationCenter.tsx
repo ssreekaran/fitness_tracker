@@ -119,6 +119,17 @@ const NotificationCenter: React.FC = () => {
             </Button>
           )}
         </Space>
+        {/* Dismiss the whole stack in one click, so the fixed panel never
+            keeps covering the page (e.g. calendar tiles) until every
+            notification is cleared one by one. */}
+        <Button
+          type="text"
+          size="small"
+          icon={<CloseOutlined />}
+          onClick={clearAll}
+          aria-label="Dismiss all notifications"
+          title="Dismiss all notifications"
+        />
       </div>
 
       <div className="notification-list">
