@@ -46,7 +46,7 @@
   },
   "devDependencies": {
     "@emotion/babel-plugin": "^11.13.5",
-    "@playwright/test": "^1.40.0",
+    "@playwright/test": "^1.65.2",
     "@storybook/addon-essentials": "^7.6.0",
     "@storybook/addon-interactions": "^7.6.0",
     "@storybook/addon-links": "^7.6.0",
