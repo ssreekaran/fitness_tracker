@@ -8,16 +8,16 @@ const PrivacyPolicy: React.FC = () => {
         <h1>Privacy Policy</h1>
 
         <p>
-          This privacy policy applies to the Fitness Tracker website
-          (hereby referred to as "Service") operated by Sarmilan
-          Sreekaran (hereby referred to as "Service Provider") as a Free
-          service. This service is intended for use "AS IS".
+          This privacy policy applies to the Fitness Tracker website and
+          mobile application (hereby referred to as "Service") operated by
+          Sarmilan Sreekaran (hereby referred to as "Service Provider") as a
+          Free service. This service is intended for use "AS IS".
         </p>
 
         <h2>Information Collection and Use</h2>
         <p>
-          The Service collects information when you visit our website. This
-          information may include:
+          The Service collects information when you visit our website or use
+          our mobile application. This information may include:
         </p>
         <ul>
           <li>Your device's Internet Protocol address (e.g., IP address)</li>
@@ -36,7 +36,7 @@ const PrivacyPolicy: React.FC = () => {
 
         <p>
           The Service does not collect your device&apos;s location. No
-          location-based features are offered on the website.
+          location-based features are offered by the Service.
         </p>
 
         <p>
@@ -66,7 +66,7 @@ const PrivacyPolicy: React.FC = () => {
               target="_blank"
               rel="noopener noreferrer"
             >
-              Google Analytics for Firebase
+              Firebase (Authentication and Cloud Firestore)
             </a>
           </li>
         </ul>
@@ -103,7 +103,7 @@ const PrivacyPolicy: React.FC = () => {
         </p>
 
         <p className="last-updated">
-          This privacy policy is effective as of 2025-08-27
+          This privacy policy is effective as of 2026-12-02
         </p>
       </div>
     </div>
