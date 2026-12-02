@@ -157,6 +157,7 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
   const [events, setEvents] = useState<WorkoutEvent[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [showSingleDeleteConfirm, setShowSingleDeleteConfirm] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('notificationsEnabled');
@@ -214,7 +215,9 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
 
         return {
           id: workout.id,
-          title: workout.exercise,
+          // Keep a custom title when one was saved; older workouts saved
+          // before titles existed have no title, so fall back to exercise.
+          title: workout.title || workout.exercise,
           exercise: workout.exercise,
           start: workoutDate,
           end: new Date(workoutDate.getTime() + workout.duration * 60000),
@@ -498,6 +501,12 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
         // Prepare the payload that matches WorkoutLog requirements
         const workoutToSave: Omit<WorkoutLog, "id" | "userId" | "createdAt"> = {
           exercise: formData.exercise || formData.title,
+          // Persist the custom title separately from the exercise type so
+          // it survives a reload. Only include it when set: Firestore
+          // rejects undefined field values, and older workouts have none.
+          ...(formData.title.trim()
+            ? { title: formData.title.trim() }
+            : {}),
           duration: formData.duration,
           intensity: formData.intensity || "moderate",
           caloriesBurned: calculateCalories(
@@ -541,6 +550,11 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
       setLoading(true);
       await deleteWorkout(id);
       await loadWorkouts();
+      // The workout no longer exists, so close the Edit dialog instead of
+      // leaving it open showing the deleted workout's details.
+      setShowSingleDeleteConfirm(false);
+      setShowModal(false);
+      resetForm();
       notification.success({
         message: 'Workout Deleted',
         description: 'The workout has been successfully deleted.',
@@ -948,11 +962,7 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
             {selectedEvent && (
               <Button
                 variant="danger"
-                onClick={() => {
-                  if (selectedEvent?.id) {
-                    handleDeleteWorkout(selectedEvent.id);
-                  }
-                }}
+                onClick={() => setShowSingleDeleteConfirm(true)}
                 disabled={loading}
               >
                 <FaTrash /> Delete
@@ -971,6 +981,47 @@ const WorkoutCalendarPlanner: React.FC<WorkoutCalendarPlannerProps> = ({
               </Button>
             </div>
           </div>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Single Workout Delete Confirmation Modal */}
+      <Modal
+        show={showSingleDeleteConfirm}
+        onHide={() => !loading && setShowSingleDeleteConfirm(false)}
+        centered
+      >
+        <Modal.Header closeButton>
+          <Modal.Title className="text-danger">
+            <FaExclamationTriangle className="me-2" />
+            Delete Workout
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          <p>
+            Are you sure you want to delete{" "}
+            <strong>{selectedEvent?.title || selectedEvent?.exercise}</strong>?
+            This action cannot be undone.
+          </p>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button
+            variant="outline-secondary"
+            onClick={() => setShowSingleDeleteConfirm(false)}
+            disabled={loading}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => {
+              if (selectedEvent?.id) {
+                handleDeleteWorkout(selectedEvent.id);
+              }
+            }}
+            disabled={loading}
+          >
+            {loading ? "Deleting..." : "Delete Workout"}
+          </Button>
         </Modal.Footer>
       </Modal>
 

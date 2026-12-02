@@ -96,6 +96,7 @@ export interface WorkoutLog {
   id?: string; // Firestore document ID
   userId: string; // Firebase Auth user ID
   exercise: string; // Name/type of exercise performed
+  title?: string; // Optional custom title for a planned workout (e.g. "Morning Run"); display falls back to exercise when absent
   duration: number; // Duration in minutes
   intensity?: "low" | "moderate" | "high"; // Exercise intensity level (optional)
   caloriesBurned: number; // Estimated calories burned
