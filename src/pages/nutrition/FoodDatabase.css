@@ -383,3 +383,141 @@ body.dark .food-db-table tr:hover,
     font-size: 0.85rem;
   }
 }
+
+/* Sortable column headers */
+.sort-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sort-header-btn:hover {
+  color: var(--link-color);
+}
+
+.sort-header-btn:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.sort-icon {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+}
+
+.sort-icon-inactive {
+  opacity: 0.35;
+}
+
+/* Category filter toolbar */
+.food-db-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0 0 1rem;
+}
+
+.food-db-filter-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--text-color);
+  margin: 0;
+}
+
+.food-db-filter-select {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background-color: var(--background-color);
+  color: var(--text-color);
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.food-db-filter-hint {
+  font-size: 0.85rem;
+  color: var(--text-color);
+  opacity: 0.75;
+}
+
+/* Add-to-log feedback */
+.food-db-alert {
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.food-db-alert a {
+  font-weight: 600;
+}
+
+.food-db-alert-success {
+  background-color: rgba(25, 135, 84, 0.12);
+  border: 1px solid rgba(25, 135, 84, 0.4);
+  color: var(--text-color);
+}
+
+.food-db-alert-error {
+  background-color: rgba(220, 53, 69, 0.12);
+  border: 1px solid rgba(220, 53, 69, 0.4);
+  color: var(--text-color);
+}
+
+/* Add-to-log cell */
+.food-db-add {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.food-db-add-label {
+  font-size: 0.8rem;
+  color: var(--text-color);
+  opacity: 0.75;
+  margin: 0;
+}
+
+.food-db-add-grams {
+  width: 64px;
+  padding: 0.3rem 0.4rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background-color: var(--background-color);
+  color: var(--text-color);
+}
+
+.food-db-add-btn {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fff;
+  background-color: var(--link-color);
+  border: 1px solid var(--link-color);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+
+.food-db-add-btn:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.food-db-add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

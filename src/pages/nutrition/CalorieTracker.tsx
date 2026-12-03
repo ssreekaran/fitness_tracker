@@ -592,6 +592,15 @@ const CalorieTracker: React.FC = () => {
                             <tr key={entry.id}>
                               <td>{entry.name}</td>
                               <td>
+                                {/*
+                                  entry.date is a date-only string (YYYY-MM-DD).
+                                  new Date("YYYY-MM-DD") parses as midnight UTC,
+                                  so formatting it in the viewer's local time
+                                  shifts it back a day for timezones west of UTC
+                                  (e.g. Dec 1 showed as Nov 30 in AST). Format
+                                  in UTC so the displayed date is the date
+                                  that was entered.
+                                */}
                                 {new Date(entry.date).toLocaleDateString(
                                   "en-US",
                                   {
@@ -599,6 +608,7 @@ const CalorieTracker: React.FC = () => {
                                     month: "short",
                                     day: "numeric",
                                     weekday: "short",
+                                    timeZone: "UTC",
                                   }
                                 )}
                               </td>

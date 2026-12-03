@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.olnbd.fitnesstracker",
+      "sha256_cert_fingerprints": [
+        "B4:A5:5A:92:7C:8A:7F:D7:28:8F:74:3B:C9:BC:ED:F9:F6:B8:34:F3:71:61:DC:36:1F:CA:43:FC:64:FB:EB:89"
+      ]
+    }
+  }
+]

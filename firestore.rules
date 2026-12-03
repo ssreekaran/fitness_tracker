@@ -23,10 +23,6 @@ service cloud.firestore {
              data.userId == request.auth.uid;
     }
     
-    function isRecentRequest() {
-      return request.time <= timestamp.date(2025, 12, 31);
-    }
-
     // DENY ALL by default - explicit allow only
     match /{document=**} {
       allow read, write: if false;
@@ -40,8 +36,7 @@ service cloud.firestore {
     
     // User-specific food entries (calorie tracking)
     match /foodEntries/{entryId} {
-      allow read, write: if isAuthenticated() && 
-        isRecentRequest() &&
+      allow read, write: if isAuthenticated() &&
         (
           (resource != null && isOwner(resource.data.userId)) ||
           (request.resource != null && 
@@ -54,31 +49,27 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if isAuthenticated() && 
         isOwner(userId) && 
-        isValidUserId(userId) &&
-        isRecentRequest();
+        isValidUserId(userId);
       
       // User's fitness data (nested under user document)
       match /fitnessData/{dataId} {
         allow read, write: if isAuthenticated() && 
           isOwner(userId) && 
-          isValidUserId(userId) &&
-          isRecentRequest();
+          isValidUserId(userId);
       }
       
       // User's workout data (nested under user document)
       match /workouts/{workoutId} {
         allow read, write: if isAuthenticated() && 
           isOwner(userId) && 
-          isValidUserId(userId) &&
-          isRecentRequest();
+          isValidUserId(userId);
       }
       
       // User's workout plans (nested under user document)
       match /workoutPlans/{planId} {
         allow read, write: if isAuthenticated() && 
           isOwner(userId) && 
-          isValidUserId(userId) &&
-          isRecentRequest();
+          isValidUserId(userId);
       }
     }
     
@@ -86,8 +77,7 @@ service cloud.firestore {
     match /userGoals/{userId} {
       allow read, write: if isAuthenticated() && 
         isOwner(userId) && 
-        isValidUserId(userId) &&
-        isRecentRequest();
+        isValidUserId(userId);
     }
   }
 }

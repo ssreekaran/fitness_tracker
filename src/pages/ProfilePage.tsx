@@ -6,9 +6,18 @@ import { getFitnessData, getBMICategory } from "../services/fitnessService";
 import { FitnessData } from "../services/fitnessService";
 import {
   getActivitySummary,
+  getUserWorkouts,
+  buildAchievementWorkoutData,
   ActivitySummary,
 } from "../services/workoutService";
 import GoalsManager from "../components/fitness/GoalsManager";
+import AchievementsSection from "../components/fitness/AchievementsSection";
+import {
+  getUserGoals,
+  checkAchievements,
+  UserGoals,
+} from "../services/goalsService";
+import LoadingSpinner from "../components/common/LoadingSpinner";
 import {
   Card,
   Typography,
@@ -45,6 +54,8 @@ const ProfilePage: React.FC = () => {
   const [activityData, setActivityData] = useState<ActivitySummary | null>(
     null
   );
+  const [userGoals, setUserGoals] = useState<UserGoals | null>(null);
+  const [goalsLoading, setGoalsLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [activityLoading, setActivityLoading] = useState(true);
   const [error, setError] = useState<string>("");
@@ -78,6 +89,10 @@ const ProfilePage: React.FC = () => {
   const handleGoalsUpdate = () => {
     loadActivityData(); // Refresh activity data when goals are updated
   };
+
+  // "1 day" / "2 days" — the page used to render "Current Streak 1 days".
+  const formatDays = (days: number): string =>
+    `${days} day${days === 1 ? "" : "s"}`;
 
   const handleNotificationToggle = (checked: boolean) => {
     setNotificationsEnabled(checked);
@@ -135,6 +150,47 @@ const ProfilePage: React.FC = () => {
       }
     };
 
+    const loadGoalsDataWithMount = async () => {
+      try {
+        setGoalsLoading(true);
+        const goals = await getUserGoals();
+        if (isMounted) {
+          setUserGoals(goals);
+        }
+
+        // Backfill: achievements earned while the unlock write was
+        // broken (the write failed on undefined values, but the toast
+        // had already fired) were never persisted. Re-run the check
+        // against the user's real workouts on Profile load, using the
+        // same inputs the post-save check uses, and refresh the
+        // section if anything unlocks. Idempotent — already-unlocked
+        // achievements are skipped — and failures here must not hide
+        // the section, so they are logged, not thrown.
+        try {
+          const workouts = await getUserWorkouts(365);
+          // Same real inputs as the post-save check: the backfill used
+          // to pass currentStreak: 0 / completionRate: 0, so it could
+          // only ever backfill the first-workout achievement.
+          const newlyUnlocked = await checkAchievements(
+            await buildAchievementWorkoutData(workouts)
+          );
+          if (newlyUnlocked.length > 0 && isMounted) {
+            setUserGoals(await getUserGoals());
+          }
+        } catch (backfillError) {
+          console.error("Error backfilling achievements:", backfillError);
+        }
+      } catch (err) {
+        // Achievements are a nice-to-have section: log and hide it rather
+        // than failing the whole profile page if goals can't load.
+        console.error("Error loading user goals:", err);
+      } finally {
+        if (isMounted) {
+          setGoalsLoading(false);
+        }
+      }
+    };
+
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (!firebaseUser) {
         navigate("/", { replace: true });
@@ -142,6 +198,7 @@ const ProfilePage: React.FC = () => {
         setUser(firebaseUser);
         loadData();
         loadActivityDataWithMount();
+        loadGoalsDataWithMount();
       }
     });
 
@@ -181,19 +238,13 @@ const ProfilePage: React.FC = () => {
     return "#e74c3c";
   };
 
+  // While Firebase auth state is being determined the page previously
+  // showed only bare "Loading..." text, which reads as a blank page.
+  // Use the app's loading screen instead so the wait is visibly a
+  // loading state. (This does not make auth resolve faster — see PR
+  // description — it only makes the wait visible.)
   if (!user) {
-    return (
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "center",
-          height: "100vh",
-        }}
-      >
-        <div>Loading...</div>
-      </div>
-    );
+    return <LoadingSpinner />;
   }
 
   return (
@@ -478,7 +529,7 @@ const ProfilePage: React.FC = () => {
                               }}
                             />
                           ) : activityData ? (
-                            `${activityData.currentStreak.days} days`
+                            formatDays(activityData.currentStreak.days)
                           ) : (
                             <span style={{ opacity: 0.5 }}>
                               0 days{" "}
@@ -504,7 +555,9 @@ const ProfilePage: React.FC = () => {
                               }}
                             />
                           ) : activityData ? (
-                            `Best: ${activityData.currentStreak.bestStreak} days`
+                            `Best: ${formatDays(
+                              activityData.currentStreak.bestStreak
+                            )}`
                           ) : (
                             <span style={{ opacity: 0.5 }}>Best: 0 days</span>
                           )}
@@ -566,6 +619,21 @@ const ProfilePage: React.FC = () => {
               )}
             </Card>
           </Col>
+
+          {/* Achievements — always visible. Achievements used to live only
+              in the GoalsManager "View Achievements" modal, hidden behind
+              the "Customize Goals" toggle above, so an earned achievement
+              was never displayed again after its one-off toast. */}
+          {(userGoals || goalsLoading) && (
+            <Col span={24}>
+              <AchievementsSection
+                achievements={userGoals?.achievements || []}
+                totalPoints={userGoals?.totalPoints || 0}
+                level={userGoals?.level || 1}
+                loading={goalsLoading}
+              />
+            </Col>
+          )}
 
           {/* Goals Management */}
           {showGoalsManager && (

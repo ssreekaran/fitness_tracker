@@ -12,6 +12,7 @@
 
 import { getUserWorkouts, WorkoutLog } from "./workoutService";
 import { getUserGoals, SmartGoal } from "./goalsService";
+import { calculateCurrentStreak, calculateBestStreak } from "../utils/streaks";
 import { logger } from "../utils/logger";
 
 /**
@@ -210,6 +211,13 @@ export const analyzeGoalPerformance = async (): Promise<GoalAnalytics[]> => {
     const goals = await getUserGoals();
     const workouts = await getUserWorkouts(365); // Last year of workouts
 
+    // Live streaks, derived from the actual workout dates. The stored
+    // performance snapshot is never updated on workout save, so its
+    // currentStreak/bestStreak sit at 0 forever.
+    const workoutDates = workouts.map((w) => normalizeDate(w.date));
+    const currentStreak = calculateCurrentStreak(workoutDates);
+    const bestStreak = calculateBestStreak(workoutDates);
+
     return goals.customGoals.map((goal) => {
       const performance = goal.performance || {
         completionRate: 0,
@@ -223,14 +231,39 @@ export const analyzeGoalPerformance = async (): Promise<GoalAnalytics[]> => {
       const weeklyProgress = calculateWeeklyProgress(goal, workouts);
       const monthlyProgress = calculateMonthlyProgress(goal, workouts);
 
+      // completionRate must be derived from actual workouts, not from the
+      // stored performance snapshot: nothing updates that snapshot when a
+      // workout is saved, so it stays at its default of 0 forever and the
+      // dashboard showed 0% for a goal that was actually 1/3 complete.
+      // weeklyProgress/monthlyProgress are ordered oldest-first, so the
+      // last entry is the current week/month.
+      let completionRate = performance.completionRate;
+      if (goal.type === "weekly" && weeklyProgress.length > 0) {
+        completionRate = Math.round(
+          weeklyProgress[weeklyProgress.length - 1]
+        );
+      } else if (goal.type === "monthly" && monthlyProgress.length > 0) {
+        completionRate = Math.round(
+          monthlyProgress[monthlyProgress.length - 1]
+        );
+      } else if (goal.type === "streak") {
+        // Streak goals fell through to the stored snapshot (0 forever),
+        // so the dashboard showed 0% for a live streak. Derive it from
+        // the real current streak against the goal's day target.
+        completionRate = Math.min(
+          100,
+          Math.round((currentStreak / goal.target) * 100)
+        );
+      }
+
       return {
         goalId: goal.id,
         goalName: goal.name,
         category: goal.category,
-        completionRate: performance.completionRate,
+        completionRate,
         averageProgress: performance.averageProgress,
-        bestStreak: performance.bestStreak,
-        currentStreak: performance.currentStreak,
+        bestStreak,
+        currentStreak,
         trend: performance.trend,
         weeklyProgress,
         monthlyProgress,
@@ -565,6 +598,23 @@ export const analyzeWorkoutFrequency = async (
 };
 
 /**
+ * A goal counts as "on track" when its recent weekly progress averages
+ * at least 80% — i.e. the user has been hitting the target in recent
+ * weeks, not just in the current (possibly incomplete) week. A single
+ * current-week percentage would call a goal "failing" on a Monday
+ * morning before any workout that week.
+ */
+export const isGoalOnTrack = (goal: GoalAnalytics): boolean => {
+  const recent = goal.weeklyProgress.slice(-4);
+  if (recent.length > 0) {
+    const average =
+      recent.reduce((sum, progress) => sum + progress, 0) / recent.length;
+    return average >= 80;
+  }
+  return goal.completionRate >= 80;
+};
+
+/**
  * Generate performance insights and recommendations
  */
 export const generatePerformanceInsights =
@@ -600,10 +650,16 @@ export const generatePerformanceInsights =
         strengths.push("High-Intensity Workouts");
       }
 
-      // Analyze goal achievement
+      // Analyze goal achievement against live progress, not the stored
+      // currentValue: nothing updates that snapshot on workout save, so
+      // it sat at 0 and every user looked like they were failing 100%
+      // of their goals — hence "adjust your goals to be more
+      // achievable" even for a user meeting 4/4 weekly goals.
       const activeGoals = goals.customGoals.filter((g) => g.isActive);
-      const achievingGoals = activeGoals.filter(
-        (g) => g.currentValue / g.target >= 0.8
+      const activeIds = new Set(activeGoals.map((g) => g.id));
+      const goalAnalytics = await analyzeGoalPerformance();
+      const achievingGoals = goalAnalytics.filter(
+        (g) => activeIds.has(g.goalId) && isGoalOnTrack(g)
       );
 
       if (achievingGoals.length / activeGoals.length > 0.7) {
@@ -726,29 +782,15 @@ const calculateStreakAnalysis = (workouts: WorkoutLog[]) => {
     .map((d) => new Date(d))
     .sort((a, b) => b.getTime() - a.getTime());
 
-  let currentStreak = 0;
-  let longestStreak = 0;
+  // Same shared helpers as the workout summary (see src/utils/streaks.ts):
+  // the inline loop that used to live here compared the gap to the
+  // previous workout date against the running streak count, so two
+  // consecutive days stopped the current streak at 1.
+  const currentStreak = calculateCurrentStreak(sortedWorkouts);
+  const longestStreak = calculateBestStreak(sortedWorkouts);
   const streakHistory: { start: string; end: string; length: number }[] = [];
 
-  // Calculate current streak
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const checkDate = new Date(today);
-
-  for (const workoutDate of uniqueDates) {
-    const daysDiff = Math.floor(
-      (checkDate.getTime() - workoutDate.getTime()) / (1000 * 60 * 60 * 24)
-    );
-
-    if (daysDiff === currentStreak || (currentStreak === 0 && daysDiff <= 1)) {
-      currentStreak++;
-      checkDate.setDate(checkDate.getDate() - 1);
-    } else {
-      break;
-    }
-  }
-
-  // Calculate longest streak and history
+  // Calculate streak history
   let tempStreak = 1;
   let streakStart = uniqueDates[0];
 
@@ -768,13 +810,10 @@ const calculateStreakAnalysis = (workouts: WorkoutLog[]) => {
           length: tempStreak,
         });
       }
-      longestStreak = Math.max(longestStreak, tempStreak);
       tempStreak = 1;
       streakStart = uniqueDates[i];
     }
   }
-
-  longestStreak = Math.max(longestStreak, tempStreak, currentStreak);
 
   return {
     currentStreak,

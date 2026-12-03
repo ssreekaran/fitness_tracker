@@ -27,6 +27,7 @@ import {
   AnalyticsDashboard as AnalyticsDashboardData,
   AnalyticsPeriod,
 } from "../../services/analyticsService";
+import { formatDuration, formatDays } from "../../utils/format";
 // Simple inline components for analytics dashboard
 import "./AnalyticsDashboard.css";
 
@@ -53,13 +54,12 @@ const TrendChart: React.FC<{ data: any[]; period: AnalyticsPeriod }> = ({
         </p>
         <p>
           Total duration:{" "}
-          {Math.round(
+          {formatDuration(
             safeData.reduce(
               (sum: number, d: any) => sum + (d.duration || 0),
               0
-            ) / 60
+            )
           )}
-          h
         </p>
       </div>
     </div>
@@ -429,7 +429,8 @@ const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                   </div>
                   <div className="metric-label">Current Streak</div>
                   <div className="metric-change">
-                    Best: {dashboardData.streakAnalysis.longestStreak} days
+                    Best:{" "}
+                    {formatDays(dashboardData.streakAnalysis.longestStreak)}
                   </div>
                 </Card.Body>
               </Card>

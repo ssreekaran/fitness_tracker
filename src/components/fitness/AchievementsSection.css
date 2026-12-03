@@ -1,0 +1,51 @@
+/* AchievementsSection — mirrors the GoalsManager achievement cards.
+   No hard-coded backgrounds, so the app's dark-mode overrides apply. */
+
+.achievements-section .achievement-card.unlocked {
+  border: 2px solid #52c41a;
+}
+
+.achievements-section .achievement-card.locked {
+  opacity: 0.55;
+}
+
+.achievements-section .achievement-card-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.achievements-section .achievement-card-icon {
+  font-size: 2rem;
+}
+
+.achievements-section .achievement-card-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.achievements-section .achievement-card-name {
+  font-weight: bold;
+}
+
+.achievements-section .achievement-card-description {
+  font-size: 0.875rem;
+  color: #666;
+}
+
+.achievements-section .achievement-card-tags {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.achievements-section .achievement-card-unlocked-at {
+  font-size: 0.75rem;
+}
+
+/* Dark mode: keep the muted description readable on dark cards. */
+:root.dark .achievements-section .achievement-card-description {
+  color: #bbb;
+}

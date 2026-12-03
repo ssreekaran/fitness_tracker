@@ -77,7 +77,7 @@ export interface Achievement {
   type: AchievementType;
   category: string;
   requirement: {
-    type: "streak" | "total" | "consistency" | "improvement";
+    type: "streak" | "total" | "consistency" | "improvement" | "morning";
     value: number;
     period?: "day" | "week" | "month";
   };
@@ -108,6 +108,12 @@ export interface WorkoutData {
   totalWorkouts: number;
   currentStreak: number;
   completionRate: number;
+  /** Longest streak ever held; streak achievements are earned once. */
+  bestStreak?: number;
+  /** Workouts logged before 9 AM local time (Early Bird). */
+  morningWorkouts?: number;
+  /** Calories burned in the last 7 days (Calorie Crusher). */
+  weeklyCalories?: number;
 }
 
 /**
@@ -260,7 +266,9 @@ const DEFAULT_ACHIEVEMENTS: Achievement[] = [
     icon: "🌅",
     type: "special",
     category: "workout",
-    requirement: { type: "total", value: 10 },
+    // Was { type: "total", value: 10 }, which counted every workout —
+    // it unlocked after any 10 workouts, morning or not.
+    requirement: { type: "morning", value: 10 },
     points: 30,
     isUnlocked: false,
     rarity: "common",
@@ -507,6 +515,60 @@ const DEFAULT_GOALS: Omit<
 };
 
 /**
+ * Convert a Firestore Timestamp (or Date / date string) to a Date.
+ * Firestore returns timestamp fields as Timestamp objects, which do not
+ * have toLocaleDateString() — callers that format achievement unlock
+ * dates need real Dates, so normalize here instead of at every call site.
+ */
+const toDateValue = (value: unknown): Date | undefined => {
+  if (!value) return undefined;
+  if (value instanceof Date) return value;
+  if (value instanceof Timestamp) return value.toDate();
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+  return undefined;
+};
+
+/**
+ * Recursively strip `undefined` values from data before a Firestore write.
+ *
+ * Firestore rejects `undefined` field values outright — setDoc() throws
+ * "Unsupported field value: undefined" — and our read path used to
+ * materialize them: getUserGoals() mapped every stored achievement to
+ * `{ ..., unlockedAt: undefined }` for locked achievements, so the very
+ * next updateUserGoals() round-trip failed. The unlock toast had already
+ * fired by then, so the failure was silent and achievements never
+ * persisted. Strip at the write boundary so no optional field can ever
+ * break a goals write again. Dates, Timestamps and other Firestore-native
+ * values pass through untouched.
+ */
+const sanitizeForFirestore = <T>(value: T): T => {
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeForFirestore(item)) as T;
+  }
+  if (value !== null && typeof value === "object") {
+    // Dates, Timestamps, etc. are Firestore-native values, not plain
+    // objects — leave them alone.
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return value;
+    }
+    const clean: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(
+      value as Record<string, unknown>
+    )) {
+      if (entry !== undefined) {
+        clean[key] = sanitizeForFirestore(entry);
+      }
+    }
+    return clean as T;
+  }
+  return value;
+};
+
+/**
  * Retrieve user's fitness goals from Firestore
  *
  * If no goals exist for the user, creates default goals automatically.
@@ -534,7 +596,26 @@ export const getUserGoals = async (): Promise<UserGoals> => {
         ...data,
         createdAt: data.createdAt?.toDate(),
         updatedAt: data.updatedAt?.toDate(),
-        achievements: data.achievements || DEFAULT_ACHIEVEMENTS,
+        // Normalize unlockedAt: Firestore stores it as a Timestamp, which
+        // has no toLocaleDateString(). Without this, rendering an unlocked
+        // achievement's date (e.g. in the GoalsManager modal) throws.
+        // Only include the key when a date actually exists: spreading
+        // `unlockedAt: undefined` onto locked achievements made the next
+        // updateUserGoals() write fail — Firestore rejects undefined
+        // values — so unlocks silently never persisted (see
+        // sanitizeForFirestore below).
+        achievements: (data.achievements || DEFAULT_ACHIEVEMENTS).map(
+          (achievement: Achievement) => {
+            const unlockedAt = toDateValue(achievement.unlockedAt);
+            // Omit the key entirely when there is no unlock date: a
+            // present-but-undefined key is what Firestore rejects.
+            const base = { ...achievement };
+            delete base.unlockedAt;
+            return unlockedAt === undefined
+              ? base
+              : { ...base, unlockedAt };
+          }
+        ),
         totalPoints: data.totalPoints || 0,
         level: data.level || 1,
         customGoals:
@@ -544,10 +625,18 @@ export const getUserGoals = async (): Promise<UserGoals> => {
               goal.createdAt instanceof Timestamp
                 ? goal.createdAt.toDate()
                 : goal.createdAt || new Date(),
-            lastAdjusted:
-              goal.lastAdjusted instanceof Timestamp
-                ? goal.lastAdjusted.toDate()
-                : goal.lastAdjusted,
+            // Omit when absent: a present-but-undefined lastAdjusted
+            // would make the next updateUserGoals() write fail, same as
+            // unlockedAt did for achievements (Firestore rejects
+            // undefined values).
+            ...(goal.lastAdjusted === undefined
+              ? {}
+              : {
+                  lastAdjusted:
+                    goal.lastAdjusted instanceof Timestamp
+                      ? goal.lastAdjusted.toDate()
+                      : goal.lastAdjusted,
+                }),
             milestones: goal.milestones || [],
             reminderSettings: goal.reminderSettings || {
               enabled: false,
@@ -581,7 +670,7 @@ export const getUserGoals = async (): Promise<UserGoals> => {
       };
 
       try {
-        await setDoc(goalsRef, defaultGoals);
+        await setDoc(goalsRef, sanitizeForFirestore(defaultGoals));
         logger.info("Created default goals for user", { userId: user.uid });
       } catch (writeError) {
         logger.warn(
@@ -688,7 +777,9 @@ export const updateUserGoals = async (
     };
 
     try {
-      await setDoc(goalsRef, updatedGoals, { merge: true });
+      await setDoc(goalsRef, sanitizeForFirestore(updatedGoals), {
+        merge: true,
+      });
       logger.info("Updated user goals", { userId: user.uid });
       return await getUserGoals(); // Return fresh data
     } catch (writeError) {
@@ -959,6 +1050,13 @@ export const unlockAchievement = async (
       level: newLevel,
     };
 
+    // Persist FIRST, then notify. The toast used to fire before this
+    // write, so when the write failed (Firestore rejects the undefined
+    // unlockedAt values the read path used to materialize) the user saw
+    // "Achievement Unlocked!" for an achievement that was never saved.
+    // A toast now means the unlock is actually stored.
+    const freshGoals = await updateUserGoals(updates);
+
     // Show achievement unlock notification (respect global toggle)
     try {
       const saved = typeof window !== 'undefined' ? localStorage.getItem('notificationsEnabled') : null;
@@ -992,7 +1090,7 @@ export const unlockAchievement = async (
       }
     }
 
-    return await updateUserGoals(updates);
+    return freshGoals;
   } catch (error) {
     logger.error("Error unlocking achievement", {
       achievementId,
@@ -1024,12 +1122,35 @@ export const checkAchievements = async (
             workoutData.totalWorkouts >= achievement.requirement.value
           ) {
             shouldUnlock = true;
+          } else if (
+            // Calorie Crusher is a weekly calorie total, not a workout
+            // count; the old code only handled the workout category,
+            // so it could never unlock.
+            achievement.category === "calories" &&
+            (workoutData.weeklyCalories ?? 0) >= achievement.requirement.value
+          ) {
+            shouldUnlock = true;
+          }
+          break;
+        case "morning":
+          if (
+            achievement.category === "workout" &&
+            (workoutData.morningWorkouts ?? 0) >= achievement.requirement.value
+          ) {
+            shouldUnlock = true;
           }
           break;
         case "streak":
+          // Achievements are earned once: a streak held in the past
+          // counts as having maintained it. Checking only the current
+          // streak — which saveWorkout passed as a hardcoded 0 — meant
+          // these could never unlock, even with a 19-day best streak.
           if (
             achievement.category === "workout" &&
-            workoutData.currentStreak >= achievement.requirement.value
+            Math.max(
+              workoutData.currentStreak,
+              workoutData.bestStreak ?? 0
+            ) >= achievement.requirement.value
           ) {
             shouldUnlock = true;
           }
