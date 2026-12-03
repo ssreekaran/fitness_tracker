@@ -76,8 +76,8 @@
 .calculator-form .form-control:focus {
   background-color: var(--background-color);
   color: var(--text-color);
-  border-color: var(--primary);
-  box-shadow: 0 0 0 0.2rem rgba(var(--primary-rgb), 0.25);
+  border-color: var(--primary-color);
+  box-shadow: 0 0 0 0.2rem rgba(74, 111, 165, 0.25);
 }
 
 .calculator-form .alert {
@@ -109,23 +109,23 @@
 }
 
 .calculator-form .btn-outline-primary {
-  border-color: var(--primary);
-  color: var(--primary);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
 }
 
 .calculator-form .btn-outline-primary:hover {
-  background-color: var(--primary);
-  border-color: var(--primary);
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
 }
 
 .calculator-form .btn-primary {
-  background-color: var(--primary);
-  border-color: var(--primary);
+  background-color: var(--primary-color);
+  border-color: var(--primary-color);
 }
 
 .calculator-form .btn-primary:hover {
-  background-color: var(--primary-dark);
-  border-color: var(--primary-dark);
+  background-color: var(--primary-accent);
+  border-color: var(--primary-accent);
 }
 
 .calculator-form .unit-toggle {
@@ -181,6 +181,25 @@
   opacity: 0.2;
   z-index: 1;
   color: white;
+  pointer-events: none;
+}
+
+/* Keep the decorative icon clear of the hero text — it previously
+   overlapped the subtitle ("and track your progress") at mid widths. */
+.calculator-hero-content,
+.bmi-hero-content {
+  padding-right: 6rem;
+}
+
+@media (max-width: 900px) {
+  .calculator-icon {
+    display: none;
+  }
+
+  .calculator-hero-content,
+  .bmi-hero-content {
+    padding-right: 0;
+  }
 }
 
 /* Form Styles - Shared across calculators */
@@ -247,9 +266,31 @@
 }
 
 .unit-btn.active {
-  background: var(--link-color);
+  background: var(--link-color, #4a6fa5);
   color: white;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* Input with Icon Container */
+.input-with-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.input-with-icon .input-icon {
+  position: absolute;
+  left: 1rem;
+  color: var(--text-color);
+  opacity: 0.6;
+  font-size: 1rem;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.input-with-icon .measurement-input {
+  padding-left: 3rem; /* Add space for the icon */
 }
 
 /* Input Styles - Shared across calculators */
@@ -287,7 +328,7 @@
 .calculator-form .calculate-button {
   width: 100%;
   padding: 1rem 0.75rem;
-  background: var(--link-color);
+  background: var(--link-color, #4a6fa5);
   color: white;
   border: none;
   border-radius: 8px;
@@ -301,7 +342,7 @@
 
 .calculate-btn:hover,
 .calculator-form .calculate-button:hover {
-  background: var(--link-hover);
+  background: var(--link-hover, #3a5a80);
   transform: translateY(-1px);
 }
 
@@ -385,6 +426,44 @@
   }
 }
 
+/* Result Cards - Shared component */
+.result-card {
+  background: var(--dropdown-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 1.5rem;
+  text-align: center;
+  transition: all 0.2s ease;
+}
+
+.result-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.result-label {
+  font-size: 0.9rem;
+  color: var(--text-color);
+  opacity: 0.7;
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+}
+
+.result-value {
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--text-color);
+  line-height: 1;
+  margin-bottom: 0.25rem;
+}
+
+.result-unit {
+  font-size: 0.85rem;
+  color: var(--text-color);
+  opacity: 0.6;
+  font-weight: 500;
+}
+
 /* Category Badges - Shared component */
 .category-badge {
   display: inline-block;
@@ -415,6 +494,63 @@
   color: #ef4444;
 }
 
+/* Gender Toggle - Shared component */
+.gender-toggle {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.gender-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--dropdown-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text-color);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 1rem;
+}
+
+.gender-btn.active {
+  background: var(--link-color, #4a6fa5);
+  color: white;
+  border-color: var(--link-color, #4a6fa5);
+}
+
+.gender-btn:hover:not(.active) {
+  background: var(--background-color);
+  border-color: var(--link-color);
+}
+
+.gender-icon {
+  font-size: 1.2rem;
+}
+
+/* Activity Select Dropdown */
+.activity-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3e%3c/svg%3e");
+  background-position: right 0.75rem center;
+  background-repeat: no-repeat;
+  background-size: 1.5em 1.5em;
+  padding-right: 2.5rem;
+}
+
+/* Input Hints */
+.input-hint {
+  font-size: 0.85rem;
+  color: var(--text-color);
+  opacity: 0.7;
+  margin-top: 0.5rem;
+  font-style: italic;
+}
+
 /* Button Groups - Shared component */
 .calculator-form .btn-group {
   background-color: var(--background-color);
@@ -427,22 +563,4 @@
   padding: 0.25rem 0.5rem;
 }
 
-.calculator-form .btn-outline-primary {
-  border-color: var(--link-color);
-  color: var(--link-color);
-}
-
-.calculator-form .btn-outline-primary:hover {
-  background-color: var(--link-color);
-  border-color: var(--link-color);
-}
-
-.calculator-form .btn-primary {
-  background-color: var(--link-color);
-  border-color: var(--link-color);
-}
-
-.calculator-form .btn-primary:hover {
-  background-color: var(--link-hover);
-  border-color: var(--link-hover);
-}
+/* Note: These duplicate selectors are intentionally kept for specificity */

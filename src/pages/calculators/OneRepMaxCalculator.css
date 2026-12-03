@@ -1,0 +1,180 @@
+/* One Rep Max Calculator - Specific styles only */
+@import "../../styles/CalculatorBase.css";
+
+/* Hero Section - Override base calculator styles with high specificity */
+.page-container .calculator-hero.orm-hero,
+.calculator-hero.orm-hero,
+.orm-hero {
+  background: linear-gradient(135deg, #74b9ff, #0984e3) !important;
+  color: white;
+  padding: 3rem 2rem;
+  border-radius: 12px;
+  margin-bottom: 2rem;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.orm-hero h1 {
+  font-size: 2.5rem;
+  margin: 0 0 1rem 0;
+  font-weight: 700;
+  position: relative;
+  z-index: 2;
+}
+
+.orm-hero p {
+  font-size: 1.1rem;
+  margin: 0;
+  max-width: 600px;
+  position: relative;
+  z-index: 2;
+  opacity: 0.9;
+  line-height: 1.6;
+}
+
+/* Exercise Info */
+.exercise-info {
+  background-color: var(--background-color);
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 2rem;
+  text-align: center;
+  color: var(--text-color);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+/* Results Grid */
+.orm-results {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 2rem;
+}
+
+.result-card.primary {
+  background: linear-gradient(135deg, #74b9ff, #0984e3);
+  color: white;
+  transform: scale(1.05);
+  min-width: 200px;
+}
+
+.result-card.primary .result-value {
+  font-size: 3rem;
+  color: white;
+}
+
+/* Formula Results */
+.formula-results {
+  margin-bottom: 2rem;
+}
+
+.formula-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+}
+
+.formula-card {
+  background-color: var(--background-color);
+  border-radius: 8px;
+  padding: 1rem;
+  text-align: center;
+  border: 1px solid var(--border-color);
+  transition: all 0.3s ease;
+}
+
+.formula-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.formula-name {
+  font-weight: 600;
+  color: var(--text-color);
+  margin-bottom: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.formula-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--link-color);
+}
+
+/* Training Loads */
+.training-loads {
+  margin-bottom: 2rem;
+}
+
+.percentage-table {
+  background-color: var(--background-color);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+}
+
+.percentage-row {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1.5fr 2fr;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+  align-items: center;
+  transition: background-color 0.2s ease;
+}
+
+.percentage-row:last-child {
+  border-bottom: none;
+}
+
+.percentage-row:hover {
+  background-color: rgba(74, 144, 226, 0.05);
+}
+
+.percentage-label {
+  font-weight: 600;
+  color: var(--text-color);
+  font-size: 0.9rem;
+}
+
+.percentage-weight {
+  font-weight: 700;
+  color: var(--link-color);
+  font-size: 0.95rem;
+}
+
+.percentage-reps {
+  color: var(--text-color);
+  opacity: 0.7;
+  font-size: 0.9rem;
+}
+
+.percentage-focus {
+  color: var(--text-color);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .result-card.primary .result-value {
+    font-size: 2.5rem;
+  }
+
+  .formula-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .percentage-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+
+  .percentage-reps,
+  .percentage-focus {
+    display: none;
+  }
+}
