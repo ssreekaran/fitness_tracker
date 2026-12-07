@@ -3,12 +3,18 @@ import { renderWithoutRouter, screen, waitFor } from "../../utils/test-utils";
 import userEvent from "@testing-library/user-event";
 import ContactUs from "../ContactUs";
 import { submitContactMessage } from "../../services/contactService";
+import { sendContactEnquiryEmail } from "../../services/contactEmail";
 
 vi.mock("../../services/contactService", () => ({
   submitContactMessage: vi.fn(() => Promise.resolve("mock-message-id")),
 }));
 
+vi.mock("../../services/contactEmail", () => ({
+  sendContactEnquiryEmail: vi.fn(() => Promise.resolve()),
+}));
+
 const mockedSubmit = vi.mocked(submitContactMessage);
+const mockedEmailSend = vi.mocked(sendContactEnquiryEmail);
 
 const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(screen.getByLabelText(/your name/i), "Test User");
@@ -41,6 +47,33 @@ describe("ContactUs", () => {
     expect(
       await screen.findByText(/your message has been received/i)
     ).toBeInTheDocument();
+    // The enquiry is also emailed via EmailJS after the Firestore save
+    expect(mockedEmailSend).toHaveBeenCalledWith({
+      name: "Test User",
+      email: "test@example.com",
+      subject: "App feedback",
+      message: "Love the app!",
+    });
+    // Form is cleared after a successful submit
+    expect(screen.getByLabelText(/your name/i)).toHaveValue("");
+    expect(screen.getByLabelText(/your message/i)).toHaveValue("");
+  });
+
+  it("still shows success when the email send fails but the save worked", async () => {
+    mockedEmailSend.mockRejectedValueOnce(new Error("EmailJS down"));
+    const user = userEvent.setup();
+    renderWithoutRouter(<ContactUs />);
+
+    await fillForm(user);
+    await user.click(screen.getByRole("button", { name: /send message/i }));
+
+    // The enquiry is saved in Firestore, so nothing is lost
+    expect(
+      await screen.findByText(/your message has been received/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/couldn't send your message/i)
+    ).not.toBeInTheDocument();
     // Form is cleared after a successful submit
     expect(screen.getByLabelText(/your name/i)).toHaveValue("");
     expect(screen.getByLabelText(/your message/i)).toHaveValue("");
@@ -60,6 +93,8 @@ describe("ContactUs", () => {
     expect(
       screen.queryByText(/your message has been received/i)
     ).not.toBeInTheDocument();
+    // The email is only sent after a successful save
+    expect(mockedEmailSend).not.toHaveBeenCalled();
     // The visitor's text is kept so they can retry
     expect(screen.getByLabelText(/your message/i)).toHaveValue(
       "Love the app!"
