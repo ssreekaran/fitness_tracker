@@ -9,6 +9,7 @@ import {
 } from "react-icons/fa";
 import { FaXTwitter } from "react-icons/fa6";
 import { submitContactMessage } from "../services/contactService";
+import { sendContactEnquiryEmail } from "../services/contactEmail";
 import "./ContactUs.css";
 
 const ContactUs: React.FC = () => {
@@ -84,6 +85,15 @@ const ContactUs: React.FC = () => {
       // the old mailto: link only worked if the visitor had a mail app
       // configured, and still showed a success message when it didn't.
       await submitContactMessage(formData);
+
+      // Also email the enquiry to Sarmilan via EmailJS (free tier, sends
+      // from the browser — no backend). If the email fails, the enquiry is
+      // already saved in Firestore, so still show the success message.
+      try {
+        await sendContactEnquiryEmail(formData);
+      } catch (emailError) {
+        console.error("Failed to email contact enquiry:", emailError);
+      }
 
       setSubmitStatus({
         success: true,
