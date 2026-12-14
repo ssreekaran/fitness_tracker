@@ -8,6 +8,8 @@ import {
   FaLinkedin,
 } from "react-icons/fa";
 import { FaXTwitter } from "react-icons/fa6";
+import { submitContactMessage } from "../services/contactService";
+import { sendContactEnquiryEmail } from "../services/contactEmail";
 import "./ContactUs.css";
 
 const ContactUs: React.FC = () => {
@@ -73,35 +75,49 @@ const ContactUs: React.FC = () => {
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setSubmitStatus(null);
 
-    // Open mail client with prefilled body
-    const { name, email, subject, message } = formData;
-    const mailto = `mailto:fitness.tracker.00001@gmail.com?subject=${encodeURIComponent(
-      subject || "Contact Form Submission"
-    )}&body=${encodeURIComponent(
-      `Name: ${name}\nEmail: ${email}\n\nMessage:\n${message}`
-    )}`;
+    try {
+      // Save the enquiry to Firestore so it is actually delivered —
+      // the old mailto: link only worked if the visitor had a mail app
+      // configured, and still showed a success message when it didn't.
+      await submitContactMessage(formData);
 
-    // Set success message
-    setSubmitStatus({
-      success: true,
-      message: "Your message has been sent! We'll get back to you soon.",
-    });
+      // Also email the enquiry to Sarmilan via EmailJS (free tier, sends
+      // from the browser — no backend). If the email fails, the enquiry is
+      // already saved in Firestore, so still show the success message.
+      try {
+        await sendContactEnquiryEmail(formData);
+      } catch (emailError) {
+        console.error("Failed to email contact enquiry:", emailError);
+      }
 
-    // Reset form
-    setFormData({
-      name: "",
-      email: "",
-      subject: "",
-      message: "",
-    });
+      setSubmitStatus({
+        success: true,
+        message:
+          "Thanks! Your message has been received. We'll get back to you soon.",
+      });
 
-    // Open email client
-    window.location.href = mailto;
-    setIsSubmitting(false);
+      // Reset form
+      setFormData({
+        name: "",
+        email: "",
+        subject: "",
+        message: "",
+      });
+    } catch (error) {
+      console.error("Failed to send contact message:", error);
+      setSubmitStatus({
+        success: false,
+        message:
+          "Sorry, we couldn't send your message. Please try again or email us directly at fitness.tracker.00001@gmail.com.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

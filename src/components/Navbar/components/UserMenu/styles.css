@@ -139,6 +139,19 @@
   background: var(--primary-accent);
 }
 
+/* Desktop: let the menu shrink to the button's width. With width 100% the
+   container can end up wider than the button (it is a flex item of
+   .nav-actions-group, whose width is content-driven), so the dropdown —
+   right-aligned to the container via `right: 0` — sits offset from the
+   button, its left edge inside the button and its right edge sticking out
+   past it. With width auto the container is exactly the button's width
+   and the panel's right edge lines up with the button's right edge. */
+@media (min-width: 1024px) {
+  .user-menu {
+    width: auto;
+  }
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;

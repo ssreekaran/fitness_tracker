@@ -73,6 +73,11 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   padding: 0.5rem 0;
   min-width: 200px;
+  /* Size to the widest item instead of the trigger: without this the panel
+     can end up narrower than its longest label (e.g. "Heart Rate Zone
+     Calculator"), leaving the label flush against / clipped by the panel's
+     right edge. */
+  width: max-content;
   opacity: 0;
   visibility: hidden;
   transform: translateY(10px);
@@ -96,6 +101,18 @@
   text-decoration: none;
   transition: all 0.2s ease;
   border-left: 3px solid transparent;
+}
+
+/* Nav dropdown items must keep the padding above. UserMenu/styles.css
+   defines its own global `.dropdown-item` (0.75rem 1rem, display flex,
+   width 100%) which loads later and otherwise wins on equal specificity,
+   leaving nav items — e.g. Food Options — with noticeably thin padding.
+   Scoping to `.dropdown-menu` beats it regardless of load order; the user
+   menu is unaffected (its panel uses `.user-dropdown`, not `.dropdown-menu`). */
+.dropdown-menu .dropdown-item {
+  display: block;
+  width: auto;
+  padding: 0.5rem 1.5rem;
 }
 
 .dropdown-item:hover,
@@ -128,6 +145,8 @@
   opacity: 1;
   visibility: visible;
   transform: none;
+  /* Full-width stacked menu on mobile, not sized to content. */
+  width: auto;
   max-height: 0;
   overflow: hidden;
   transition: max-height 0.3s ease;
